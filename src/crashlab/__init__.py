@@ -56,6 +56,7 @@ from .context import (
     is_replaying,
     run_in_thread,
 )
+from .contracts import check_contracts, infer_contracts
 from .dataset import build_dataset, inspect_dataset
 from .diagnose import DiagnoseError, diagnose, propose_fixes, try_fix
 from .faults import faults
@@ -64,6 +65,7 @@ from .guard import GuardViolation, guard
 from .integrations.instrument import instrument, instrumented, uninstrument
 from .judges import Judge, JudgeError, JudgeResult, judge_run, judge_runs
 from .memory import snapshot
+from .mocking import mock_tools
 from .models import (
     CheckResult,
     Diagnosis,
@@ -170,6 +172,7 @@ __all__ = [
     "budgets",
     "build_dataset",
     "check",
+    "check_contracts",
     "checks",
     "clear_fakes",
     "copy_context_to_thread",
@@ -181,6 +184,7 @@ __all__ = [
     "fork",
     "fuzz_agent",
     "fuzz_run",
+    "infer_contracts",
     "inspect_dataset",
     "instrument",
     "instrumented",
@@ -190,6 +194,7 @@ __all__ = [
     "judges",
     "load",
     "memory",
+    "mock_tools",
     "patch",
     "pricing",
     "prompts",

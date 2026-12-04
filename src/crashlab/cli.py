@@ -2448,7 +2448,20 @@ _HELP_PANELS = (
             "state",
         ),
     ),
-    ("Evaluate", ("eval", "sweep", "rules", "score", "judge", "simulate", "baseline", "prompts")),
+    (
+        "Evaluate",
+        (
+            "eval",
+            "sweep",
+            "rules",
+            "score",
+            "judge",
+            "simulate",
+            "baseline",
+            "prompts",
+            "contracts",
+        ),
+    ),
     ("Replay and fork", ("replay", "fork", "stress", "fuzz", "proxy")),
     ("Share and benchmark", ("export", "import", "bundle", "unbundle", "dataset", "bench")),
 )
@@ -2499,6 +2512,7 @@ from . import cli_baseline as _cli_baseline  # noqa: E402,F401  registers baseli
 from . import cli_bisect as _cli_bisect  # noqa: E402,F401  registers bisect
 from . import cli_bundle as _cli_bundle  # noqa: E402,F401  registers bundle / unbundle / audit-secrets / redact-run
 from . import cli_chaos as _cli_chaos  # noqa: E402,F401  registers stress
+from . import cli_contracts as _cli_contracts  # noqa: E402,F401  registers contracts
 from . import cli_debug as _cli_debug  # noqa: E402,F401  registers search / cluster / watch
 from . import cli_eval as _cli_eval  # noqa: E402,F401  registers eval / sweep
 from . import cli_fuzz as _cli_fuzz  # noqa: E402,F401  registers dataset / fuzz

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import functools
 import inspect
@@ -14,6 +15,7 @@ from typing import TYPE_CHECKING, Any, TypeVar, overload
 from ..context import _PENDING_AGENT, AGENT_ATTR, GUARD_STACK
 from ..faults import FAULT_ATTR, take_tool_fault
 from ..guard import after_tool, before_tool
+from ..mocking import MOCK_ATTR, mock_covers, mocks_active, plan_mock
 from ..replay.divergence import PatchedToolError, SideEffectBlockedError
 from ..replay.rebuild import rebuild_exception, recancel
 from ._steps import begin_step
@@ -163,6 +165,8 @@ def _serve_replay(
         fake = _fake_for(spec)
         if fake is not None:
             return False, None, fake
+        if mocks_active() and mock_covers(spec.name):
+            return False, None, fn  # crashlab.mock_tools answers it: the tool never runs
         _block(pending, payload)
     return False, None, fn
 
@@ -595,21 +599,66 @@ def _maybe_corrupt(result: Any, fault: Any) -> Any:
     return result
 
 
+def _mock_plan(
+    pending: Any, fn: Callable[..., Any], spec: ToolSpec, args: tuple, kwargs: dict, *, early: bool
+) -> Any:
+    """The ``crashlab.mock_tools`` plan for this call, or None to run the tool.
+
+    Asked twice per call: ``early`` (before replay serving) answers outside replays and
+    forks; after serving, only a fork's live-path call asks again. A strict replay serves
+    the cassette and never mocks."""
+    if not mocks_active():
+        return None
+    has_replayer = pending is not None and pending.ctx.replayer is not None
+    if early == has_replayer:
+        return None
+    call_args = bind_arguments(fn, args, kwargs, spec.ignore_args, is_framework_context)
+    try:
+        return plan_mock(spec.name, call_args)
+    except BaseException as exc:
+        if pending is not None:
+            pending.fail(exc, is_tool_error=True)
+        raise
+
+
+def _finish_mock(pending: Any, plan: Any) -> Any:
+    """Record the mocked call (when a run is recorded) and return / raise its outcome."""
+    if pending is not None:
+        pending.attributes[MOCK_ATTR] = True
+        if plan.fault is not None:
+            pending.attributes[FAULT_ATTR] = plan.fault.as_dict()
+    if plan.error is not None:
+        if pending is not None and not pending.done:
+            pending.fail(plan.error, is_tool_error=True)
+        raise plan.error
+    if pending is not None:
+        _done(pending, plan.result, False)
+    return plan.result
+
+
 def _wrap(fn: Callable[..., Any], spec: ToolSpec) -> Callable[..., Any]:
     if inspect.iscoroutinefunction(fn):
 
         @functools.wraps(fn)
         async def async_wrapper(*args: Any, **kwargs: Any) -> Any:
             pending = _begin(spec, fn, args, kwargs)
-            if pending is None:
+            plan = _mock_plan(pending, fn, spec, args, kwargs, early=True)
+            if pending is None and plan is None:
                 return await fn(*args, **kwargs)
-            try:
-                served, value, impl = _serve_replay(pending, spec, fn)
-            except BaseException as exc:
-                await recancel(exc)
-                raise
-            if served:
-                return value
+            if plan is None:
+                try:
+                    served, value, impl = _serve_replay(pending, spec, fn)
+                except BaseException as exc:
+                    await recancel(exc)
+                    raise
+                if served:
+                    return value
+                plan = _mock_plan(pending, fn, spec, args, kwargs, early=False)
+            if plan is not None:
+                if plan.delay:
+                    await asyncio.sleep(plan.delay)
+                result = _finish_mock(pending, plan)
+                return await result if inspect.isawaitable(result) else result
             faked = impl is not fn
             if GUARD_STACK.get():
                 handled, value = before_tool(pending, spec.name, fn)
@@ -641,11 +690,18 @@ def _wrap(fn: Callable[..., Any], spec: ToolSpec) -> Callable[..., Any]:
         @functools.wraps(fn)
         def sync_wrapper(*args: Any, **kwargs: Any) -> Any:
             pending = _begin(spec, fn, args, kwargs)
-            if pending is None:
+            plan = _mock_plan(pending, fn, spec, args, kwargs, early=True)
+            if pending is None and plan is None:
                 return fn(*args, **kwargs)
-            served, value, impl = _serve_replay(pending, spec, fn)
-            if served:
-                return value
+            if plan is None:
+                served, value, impl = _serve_replay(pending, spec, fn)
+                if served:
+                    return value
+                plan = _mock_plan(pending, fn, spec, args, kwargs, early=False)
+            if plan is not None:
+                if plan.delay:
+                    time.sleep(plan.delay)
+                return _finish_mock(pending, plan)
             faked = impl is not fn
             if GUARD_STACK.get():
                 handled, value = before_tool(pending, spec.name, fn)

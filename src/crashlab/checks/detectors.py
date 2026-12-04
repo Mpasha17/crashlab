@@ -1380,6 +1380,10 @@ def build(cfg: ChecksConfig) -> list[Detector]:
         from ..memory import build_detectors
 
         out.extend(build_detectors(cfg.memory))
+    if cfg.contracts.enabled:
+        from ..contracts import build_detectors as contract_detectors
+
+        out.extend(contract_detectors(cfg.contracts))
     return out
 
 
@@ -1403,4 +1407,8 @@ KINDS = (
     "memory.self_contradiction",
     "memory.stale_tool_result",
     "memory.unbounded_growth",
+    "contracts.argument_drift",
+    "contracts.result_drift",
+    "contracts.unknown_tool",
+    "contracts.latency_regression",
 )
