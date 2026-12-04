@@ -712,6 +712,7 @@ def preview_patches(patches: PatchSet, run: Run, *, fork_step: int = 0) -> list[
     from .replay.divergence import diff_values
 
     out: list[tuple[str, str]] = []
+    patches = scope_system_patches(patches, run, fork_step=fork_step)
     steps = {s.idx: s for s in run.steps}
     for p in patches.patches:
         if p.scope == "step":
@@ -818,6 +819,113 @@ ToolSchema = ToolSchemaPatch
 ModelParams = ModelParamPatch
 Model = ModelParamPatch
 
+
+# ---- multi-prompt runs ------------------------------------------------------------------
+def _system_prompts(run: Run, fork_step: int = 0) -> list[tuple[str, list[int]]]:
+    """Distinct system prompts of the run's LLM calls from ``fork_step`` on, most common
+    first (ties: first seen): ``[(prompt, [chat step idx, ...])]``."""
+    groups: dict[str, list[int]] = {}
+    for step in sorted(run.steps, key=lambda s: s.idx):
+        if step.idx < fork_step or step.operation != "chat" or not step.raw_request:
+            continue
+        api = str(step.attributes.get("crashlab.api") or "openai.chat.completions")
+        try:
+            system = RequestEditor(api, step.raw_request).get_system() or ""
+        except Exception:  # noqa: BLE001 - an odd request shape is not a prompt
+            continue
+        groups.setdefault(system, []).append(step.idx)
+    return sorted(groups.items(), key=lambda kv: -len(kv[1]))
+
+
+def _suggest_when(target: str, others: list[str]) -> str | None:
+    """A substring of ``target`` that no other prompt contains (a distinctive line, or the
+    start of one), for a ``when`` filter."""
+    lines = [ln.strip() for ln in target.split("\n") if len(ln.strip()) >= 6]
+    for ln in sorted(lines, key=len, reverse=True):
+        for cand in (ln, ln[:60].rstrip(), ln[:30].rstrip()):
+            if len(cand) >= 6 and cand in target and not any(cand in o for o in others):
+                return cand
+    return None
+
+
+def _prompt_list(prompts: list[tuple[str, list[int]]]) -> str:
+    rows = []
+    for i, (text, steps) in enumerate(prompts):
+        first = " ".join(text.split())
+        first = first[:70] + "..." if len(first) > 70 else first
+        shown = ", ".join(str(x) for x in steps[:4]) + (", ..." if len(steps) > 4 else "")
+        others = [t for j, (t, _) in enumerate(prompts) if j != i]
+        when = _suggest_when(text, others)
+        hint = f'  suggested "when": {_q(when, 50)}' if when else ""
+        rows.append(f"  [{i}] {len(steps)} call(s) (step {shown}): {first!r}{hint}")
+    return "\n".join(rows)
+
+
+def scope_system_patches(
+    patches: PatchSet, run: Run, *, failing_step: int | None = None, fork_step: int = 0
+) -> PatchSet:
+    """Give anchored system-prompt patches (``insert_line`` / ``replace_line`` /
+    ``delete_line`` / ``substitute``) that have no ``when`` a target, on a run whose LLM
+    calls use several distinct system prompts (agent + simulator + judge ...).
+
+    The target is the system prompt of the failing step when the patch applies to it,
+    else the prompt the patch's anchor is found in (if only one), else the most common
+    prompt it applies to; the patch gets a ``when`` filter that selects that prompt. When
+    it applies to none, or no distinctive ``when`` exists, raises :class:`PatchError`
+    listing the prompts with their index and a suggested ``when``. Patches that already
+    have ``when`` / ``agent``, unanchored ops and single-prompt runs are left as they are.
+    """
+    todo = [
+        i
+        for i, p in enumerate(patches.patches)
+        if isinstance(p, SystemPromptPatch)
+        and p.when is None
+        and p.agent is None
+        and p.op not in ("replace", "append", "prepend")
+    ]
+    if not todo:
+        return patches
+    prompts = _system_prompts(run, fork_step)
+    if len(prompts) < 2:
+        return patches
+    texts = [t for t, _ in prompts]
+    fail_prompt = next((t for t, steps in prompts if failing_step in steps), None)
+    out = list(patches.patches)
+    for i in todo:
+        p = out[i]
+        assert isinstance(p, SystemPromptPatch)
+        ok: list[int] = []
+        why = ""
+        for j, t in enumerate(texts):
+            try:
+                p.edit(t)
+                ok.append(j)
+            except PatchError as e:
+                why = why or str(e)
+        if len(ok) == len(texts):
+            continue  # applies everywhere: behaves as before
+        listing = _prompt_list(prompts)
+        if not ok:
+            raise PatchError(
+                f"{why}; the run has {len(prompts)} distinct system prompts and the patch "
+                f"applies to none of them:\n{listing}\n"
+                'fix the anchor, or set "when" to a substring of the prompt to edit'
+            )
+        if fail_prompt is not None and texts.index(fail_prompt) in ok:
+            pick = texts.index(fail_prompt)
+        else:
+            pick = ok[0]  # prompts are sorted most common first
+        others = [t for j, t in enumerate(texts) if j != pick]
+        when = _suggest_when(texts[pick], others)
+        if when is None:
+            raise PatchError(
+                f"the patch applies to system prompt [{pick}] only, but no distinctive text "
+                f'selects it, so it cannot be scoped automatically; set "when":\n{listing}'
+            )
+        out[i] = p.model_copy(update={"when": when})
+    return PatchSet(patches=out)
+
+
 __all__ = [
     "AnyPatch",
     "InjectMessagePatch",
@@ -834,4 +942,5 @@ __all__ = [
     "load",
     "normalize_request",
     "preview_patches",
+    "scope_system_patches",
 ]

@@ -150,6 +150,7 @@ def ls(
         None, "--trace", help="Only runs of the trace of this run (linked runs, any of them)."
     ),
     tag: str | None = typer.Option(None, "--tag", help="Only runs with this tag."),
+    as_json: bool = typer.Option(False, "--json", help="Print the runs as a JSON array."),
 ) -> None:
     """List recorded runs, newest first."""
     console = _console()
@@ -165,6 +166,11 @@ def ls(
         trace=trace_id,
         tag=tag,
     )
+    if as_json:  # machine-readable: always a JSON array ([] when nothing matches)
+        typer.echo(json.dumps(rows, indent=2, ensure_ascii=False, default=str))
+        if not rows and trace_id:
+            raise typer.Exit(code=1)
+        return
     if not rows and trace_id:
         console.print(f"No runs in trace {_e(trace_id)} in [bold]{_e(store.root)}[/].")
         raise typer.Exit(code=1)
@@ -1034,7 +1040,12 @@ def export_test_cmd(
     fix: str | None = typer.Option(
         None, "--fix", help="Also pin this fix (fix-N, or 'auto' for the last verified one)."
     ),
-    out: Path = typer.Option(Path("tests/crashlab"), "--out", "-o", help="Output directory."),  # noqa: B008
+    out: Path = typer.Option(  # noqa: B008
+        Path("tests/crashlab"),
+        "--out",
+        "-o",
+        help="Output directory, or a .py test file (cassettes/ is created next to it).",
+    ),
 ) -> None:
     """Write an offline pytest regression test for a run: it replays the cassette and
     asserts the @check results; with --fix it also replays a passing patched run with the

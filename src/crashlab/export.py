@@ -293,6 +293,11 @@ def export_test(
             )
         verdict = next((v.verdict for v in reversed(vs) if v.fix_id == fix), None)
     out = Path(out_dir)
+    # `-o tests/test_x.py`: a .py path names the test file; cassettes go next to it
+    test_file = out if out.suffix == ".py" else None
+    if test_file is not None:
+        out = test_file.parent
+    out.mkdir(parents=True, exist_ok=True)
     slug = _slug(run)
     cass = out / "cassettes" / f"{slug}.jsonl"
     written = [_export(store, run.run_id, cass)]
@@ -300,7 +305,7 @@ def export_test(
     if fixed is not None:
         fixed_name = f"{slug}_fixed.jsonl"
         written.append(_export(store, fixed.run_id, out / "cassettes" / fixed_name))
-    test = out / f"test_{slug}.py"
+    test = test_file if test_file is not None else out / f"test_{slug}.py"
     test.write_text(_render(run, cass.name, fixed, fixed_name, verdict), "utf-8")
     written.append(test)
     return written
