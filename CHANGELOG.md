@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.0.8 (pre-alpha) - 2026-12-04
 
 ### Fixes from the SOPGuard trial
 - Added `crashlab.wrap_httpx(client)`, `crashlab.wrap(httpx_client)` and `crashlab.instrument(httpx=True)`: record LLM calls made through raw `httpx` clients (sync/async, streaming) to OpenAI-compatible `/chat/completions` and `/responses` (Groq etc.), Anthropic `/v1/messages`, and Gemini `generateContent`/`streamGenerateContent`; strict replay serves them with no network. New "Raw HTTP clients" docs section; `crashlab proxy` for other languages.
