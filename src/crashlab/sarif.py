@@ -119,6 +119,12 @@ _KIND_HELP: dict[str, str] = {
         "The agent reused an older tool result after a later call returned a different value."
     ),
     "memory.unbounded_growth": "Per-turn prompt size is growing faster than linearly.",
+    "toolcall.fabricated_id": (
+        "A tool call used an id, URL or reference that appears nowhere in the conversation."
+    ),
+    "toolcall.ignored_result": (
+        "The final answer ignored a tool failure or claimed success after one."
+    ),
     "oracle": "A @crashlab.check outcome oracle failed or errored on the run.",
     "rule": "A declarative crashlab rule (crashlab.assertions) was violated.",
     "eval.fail": "crashlab eval failed the run (budget gate, stored outcome, or failing checks).",

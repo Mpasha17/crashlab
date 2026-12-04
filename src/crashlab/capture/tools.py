@@ -614,11 +614,25 @@ def _mock_plan(
         return None
     call_args = bind_arguments(fn, args, kwargs, spec.ignore_args, is_framework_context)
     try:
+        if GUARD_STACK.get() and mock_covers(spec.name):
+            # the mock answers instead of the tool, but the call still has to pass the
+            # guard (allowlist / denylist, args validation, limits, loop breaker) and
+            # must not reach the mock (or be recorded as one of its calls) when it fails
+            handled, value = before_tool(pending, spec.name, fn)
+            if handled:
+                return _GuardAnswer(value)
         return plan_mock(spec.name, call_args)
     except BaseException as exc:
-        if pending is not None:
+        if pending is not None and not pending.done:
             pending.fail(exc, is_tool_error=True)
         raise
+
+
+class _GuardAnswer:
+    """``repair_tool_args`` answered a mocked call with an argument error for the model."""
+
+    def __init__(self, value: Any) -> None:
+        self.value = value
 
 
 def _finish_mock(pending: Any, plan: Any) -> Any:
@@ -631,9 +645,10 @@ def _finish_mock(pending: Any, plan: Any) -> Any:
         if pending is not None and not pending.done:
             pending.fail(plan.error, is_tool_error=True)
         raise plan.error
+    result = after_tool(pending, plan.result) if GUARD_STACK.get() else plan.result
     if pending is not None:
-        _done(pending, plan.result, False)
-    return plan.result
+        _done(pending, result, False)
+    return result
 
 
 def _wrap(fn: Callable[..., Any], spec: ToolSpec) -> Callable[..., Any]:
@@ -655,6 +670,8 @@ def _wrap(fn: Callable[..., Any], spec: ToolSpec) -> Callable[..., Any]:
                     return value
                 plan = _mock_plan(pending, fn, spec, args, kwargs, early=False)
             if plan is not None:
+                if isinstance(plan, _GuardAnswer):
+                    return plan.value
                 if plan.delay:
                     await asyncio.sleep(plan.delay)
                 result = _finish_mock(pending, plan)
@@ -699,6 +716,8 @@ def _wrap(fn: Callable[..., Any], spec: ToolSpec) -> Callable[..., Any]:
                     return value
                 plan = _mock_plan(pending, fn, spec, args, kwargs, early=False)
             if plan is not None:
+                if isinstance(plan, _GuardAnswer):
+                    return plan.value
                 if plan.delay:
                     time.sleep(plan.delay)
                 return _finish_mock(pending, plan)

@@ -154,6 +154,16 @@ and never uses mocks; in a `crashlab.fork` a mock answers the calls the fork mak
 including side-effect tools that would otherwise be blocked. Mocks stack: the innermost
 one that covers a tool answers it.
 
+A mocked call still goes through `crashlab.guard()`. The mock answers instead of the
+tool, but the call is checked first against the same policy as a real one: the tool
+allowlist and denylist, `validate_tool_args` (also `"repair"`, which hands the model the
+argument error), `max_tool_calls` and the other limits, and the loop breaker. A call the
+guard blocks never reaches the mock, so it is not in `mocks.calls`, and mocked calls count
+towards the limits like real ones, so a test with mocks enforces the policy you run in
+production. With `on_violation="warn"` the mock answers after the warning.
+`block_secrets_in_output` redacts mocked results too. As with real tools, the guard only
+sees calls made while a run is recorded (inside an `@crashlab.agent`).
+
 ### Pytest
 
 ```python
