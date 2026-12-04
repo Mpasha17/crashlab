@@ -2446,6 +2446,8 @@ _HELP_PANELS = (
             "guard-report",
             "memory",
             "state",
+            "agents",
+            "blame",
         ),
     ),
     ("Evaluate", ("eval", "sweep", "rules", "score", "judge", "simulate", "baseline", "prompts")),
@@ -2505,6 +2507,7 @@ from . import cli_fuzz as _cli_fuzz  # noqa: E402,F401  registers dataset / fuzz
 from . import cli_guard as _cli_guard  # noqa: E402,F401  registers guard-report
 from . import cli_judges as _cli_judges  # noqa: E402,F401  registers judge
 from . import cli_memory as _cli_memory  # noqa: E402,F401  registers memory / state
+from . import cli_multiagent as _cli_multiagent  # noqa: E402,F401  registers agents / blame
 from . import cli_obs as _cli_obs  # noqa: E402,F401  registers stats / timeline / ui
 from . import cli_ops as _cli_ops  # noqa: E402,F401  registers doctor / init / profile
 from . import cli_prompts as _cli_prompts  # noqa: E402,F401  registers prompts

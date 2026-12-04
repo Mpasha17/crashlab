@@ -1380,6 +1380,10 @@ def build(cfg: ChecksConfig) -> list[Detector]:
         from ..memory import build_detectors
 
         out.extend(build_detectors(cfg.memory))
+    if cfg.multiagent.enabled:
+        from ..multiagent import build_detectors as build_multiagent
+
+        out.extend(build_multiagent(cfg.multiagent))
     return out
 
 
@@ -1403,4 +1407,9 @@ KINDS = (
     "memory.self_contradiction",
     "memory.stale_tool_result",
     "memory.unbounded_growth",
+    "multiagent.ping_pong",
+    "multiagent.dropped_handoff",
+    "multiagent.context_lost",
+    "multiagent.runaway_agent",
+    "multiagent.orphan_agent",
 )

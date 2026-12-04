@@ -214,4 +214,139 @@ trace of any run in it. `Store().child_runs(run_id)` and
   replay or fork of the parent does not re-run or replay the workers.
 - Handoffs are shown, not recorded as extra steps (see "Handoffs"), so step numbers and
   replay are unchanged. A handoff that passes no conversation (the next agent starts
-  from scratch) looks like any other agent change.
+  from scratch) looks like any other agent change in `crashlab show`; `crashlab agents` does report it,
+  see "Multi-agent debugging" below.
+
+## Multi-agent debugging
+
+When several agents share one task (a triage agent that hands over to a refunds agent, a
+manager that delegates to researchers) the failure is often *between* the agents: a handoff
+nobody picked up, two agents bouncing the work back and forth, a sub-agent that never got the
+order number. crashlab rebuilds the **agent graph** from the recording, runs five
+`multiagent.*` checks on it, and ranks which agent most likely **introduced** the error.
+
+```bash
+crashlab agents last            # tree of agents, handoffs, per-agent cost, findings
+crashlab agents last --mermaid  # the same graph as a Mermaid diagram (or --dot)
+crashlab blame last             # who first went wrong, and who only inherited the damage
+```
+
+### Where the graph comes from
+
+Nothing to change for the common frameworks: the adapters already label every step with
+`gen_ai.agent.name`, and crashlab works out the edges from the recording (so it also works on
+runs you recorded earlier):
+
+| Edge | Built from |
+| --- | --- |
+| **handoff** | an agent's next request answers another agent's tool call (OpenAI Agents SDK `transfer_to_*`, LlamaIndex `handoff`); the SDK's declared handoff spans (`crashlab.handoff.from` / `.to`); a `transfer_to_*` / `handoff_to_*` / `delegate_to_*` tool call, even when the target never picked it up |
+| **delegation** | an `invoke_agent` step (a nested `@crashlab.agent`, `with crashlab.agent("x")`, an adapter's agent span), or an agent called as a tool (smolagents managed agents, OpenAI Agents `as_tool`, `ask_<agent>` tools) |
+
+Each edge carries **the message passed on** (the call's arguments, or what the receiver saw
+first) and, for delegations, **what came back**. Each node (agent) has its steps, LLM and tool
+calls, tokens, cost and errors. Traces ingested from OTLP / OpenInference keep their agent
+labels but not who called whom, so those runs show nodes with few or no edges.
+
+### Label sub-agents yourself
+
+```python
+import crashlab
+
+@crashlab.agent(name="support")
+def support(message: str) -> str:
+    with crashlab.agent("researcher", message="find order A100") as span:
+        order = lookup_order("A100")          # recorded as a step of "researcher"
+        span.result = order
+    with crashlab.agent("writer"):
+        return draft_reply(order)             # delegations nest: writer inside support
+
+@crashlab.agent("helper")                     # also a decorator
+def helper() -> str: ...
+```
+
+`crashlab.agent("name")` (a string) labels everything recorded inside, like
+`crashlab.agent_scope`, and in a recorded run adds an `invoke_agent` step so the block is an
+edge of the enclosing agent, with its `message`, `span.result` and any exception. It works
+with `with` and `async with`. `@crashlab.agent` and `@crashlab.agent(name=...)` are unchanged.
+Replaying a run recorded before you added a block reports a divergence, as for any new step.
+
+### `crashlab agents`
+
+```bash
+crashlab agents RUN                 # Rich tree + per-agent table + findings
+crashlab agents RUN --json          # graph (nodes, edges) and findings
+crashlab agents RUN --mermaid       # paste into a README or a PR
+crashlab agents RUN --dot          # Graphviz: pipe it to `dot -Tsvg`
+crashlab agents RUN --strict        # exit 1 when there are findings (CI)
+```
+
+The tree shows each handoff / delegation with its message and a status (`ok`, `error`,
+`no result`, `dropped`); agents nothing connects to are listed as *not connected*. Exit 0
+(1 with `--strict` and findings), 2 if the run does not exist.
+
+### The five checks
+
+They are ordinary runtime checks (they run while recording, on `crashlab check`, and in
+`crashlab agents`), and need agent labels on the steps. Runs with fewer than two agents never
+fire them.
+
+| Finding | Fires when |
+| --- | --- |
+| `multiagent.ping_pong` | the same cycle of handoffs repeats (A→B→A→B; or A→B→C→A→B→C): `error` at 2 repeats, `critical` at 4 (the circuit breaker stops the run when it is on). |
+| `multiagent.dropped_handoff` | an agent handed off to one that never ran afterwards (or is not a known agent), or a delegation failed or returned nothing. |
+| `multiagent.context_lost` | facts the sender had (ids such as `order A100`, emails, phones, dates, amounts, names, counts) are missing from the receiver's first request and from the message passed. A handoff that carries the whole conversation passes. `error` when an id, email, phone, date or amount is lost, else `warn`. |
+| `multiagent.runaway_agent` | a sub-agent has `factor`× (default 3) the steps (and at least `min_steps`, default 6), or the cost, of the median of its siblings. The entry agent is never compared. |
+| `multiagent.orphan_agent` | an agent ran but nothing handed work to it, in a run that has handoffs or delegations (`info`). |
+
+```toml
+[tool.crashlab.checks.multiagent.ping_pong]
+min_repeats = 2        # times a cycle must repeat
+max_cycle = 3          # longest cycle, in handoffs
+
+[tool.crashlab.checks.multiagent.context_lost]
+ignore_kinds = ["name"]   # email, phone, id, name, date, money, count
+
+[tool.crashlab.checks.multiagent.runaway_agent]
+factor = 3.0
+min_steps = 6
+min_cost_usd = 0.001
+
+[tool.crashlab.checks.multiagent.orphan_agent]
+enabled = false
+```
+
+`multiagent = false` turns all five off; a section set to `false` turns that one off.
+Heuristics are English-centric; each finding quotes the step it is based on.
+
+### `crashlab blame`
+
+```bash
+crashlab blame RUN          # ranked table; --json for scripts
+```
+
+For a failed run, blame takes each agent's **first faulty step**: its first recorded error (a
+sub-agent's wrapper span only as a fallback), the step of an error-level finding of the run,
+or a `multiagent.*` finding attributed to it (a sender that lost context or dropped a handoff
+is blamed, not the receiver). Then it follows the edges:
+
+* the sender faulted earlier than the receiver: the receiver's fault is **propagated**;
+* a parent's fault is the call into a sub-agent that itself failed: the parent's fault is
+  **propagated** from the child.
+
+The remaining agents are **root causes**, ranked by how much damage follows from them
+(`share` sums to 100%). Exit 0 when there is something to blame or nothing failed, 1 when the
+run failed but no agent can be blamed, 2 if the run does not exist. From Python:
+
+```python
+import crashlab
+from crashlab import multiagent
+
+run = crashlab.load("last")
+graph = multiagent.build_graph(run)            # graph.nodes, graph.edges, graph.mermaid()
+for found in multiagent.analyze(run, graph):   # found.finding, found.agent
+    print(found.finding.kind, found.finding.message)
+report = multiagent.blame(run, graph)          # report.ranking[0].agent
+```
+
+Blame is a lead, not a verdict: it works from what was recorded, and an agent that fails
+silently (a wrong answer, no error) only shows up through a check or a rubric that flags it.

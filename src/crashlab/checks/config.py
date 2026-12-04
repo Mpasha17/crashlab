@@ -204,6 +204,50 @@ class MemoryConfig(_Cfg):
     )
 
 
+class MultiAgentPingPongConfig(_Cfg):
+    """Agents handing the work around in a cycle (A -> B -> A -> B ...)."""
+
+    min_repeats: int = 2  # times the cycle must repeat
+    max_cycle: int = 3  # longest cycle (in handoffs) looked for
+
+
+class MultiAgentDroppedHandoffConfig(_Cfg):
+    """A handoff the receiver never picked up, or a delegation that failed or returned
+    nothing."""
+
+
+class MultiAgentContextLostConfig(_Cfg):
+    """Facts (ids, emails, dates, amounts ...) the sending agent had that are missing from
+    the receiving agent's input."""
+
+    min_lost: int = 1
+    ignore_kinds: list[str] = Field(default_factory=list)  # email, phone, id, name, date, ...
+
+
+class MultiAgentRunawayConfig(_Cfg):
+    """A sub-agent whose steps or cost are far above its siblings'."""
+
+    factor: float = 3.0
+    min_steps: int = 6
+    min_cost_usd: float = 0.001
+
+
+class MultiAgentOrphanConfig(_Cfg):
+    """An agent that ran but no handoff or delegation connects to the rest of the graph."""
+
+
+class MultiAgentConfig(_Cfg):
+    """Multi-agent checks (``multiagent.*`` findings); need agent labels on the steps."""
+
+    ping_pong: MultiAgentPingPongConfig = Field(default_factory=MultiAgentPingPongConfig)
+    dropped_handoff: MultiAgentDroppedHandoffConfig = Field(
+        default_factory=MultiAgentDroppedHandoffConfig
+    )
+    context_lost: MultiAgentContextLostConfig = Field(default_factory=MultiAgentContextLostConfig)
+    runaway_agent: MultiAgentRunawayConfig = Field(default_factory=MultiAgentRunawayConfig)
+    orphan_agent: MultiAgentOrphanConfig = Field(default_factory=MultiAgentOrphanConfig)
+
+
 class ChecksConfig(BaseModel):
     """Which built-in runtime checks run, with what thresholds."""
 
@@ -232,6 +276,7 @@ class ChecksConfig(BaseModel):
     tool_fanout: ToolFanoutConfig = Field(default_factory=ToolFanoutConfig)
     system_prompt_leak: SystemPromptLeakConfig = Field(default_factory=SystemPromptLeakConfig)
     memory: MemoryConfig = Field(default_factory=MemoryConfig)
+    multiagent: MultiAgentConfig = Field(default_factory=MultiAgentConfig)
 
     @model_validator(mode="before")
     @classmethod
@@ -263,6 +308,7 @@ _SECTIONS = (
     "tool_fanout",
     "system_prompt_leak",
     "memory",
+    "multiagent",
 )
 
 
