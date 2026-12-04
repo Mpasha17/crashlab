@@ -15,6 +15,7 @@ _SUPPORTED_CI = ("github", "none")
 _WORKFLOW = """\
 # Offline crashlab eval: grade exported cassettes (or the store) with JUnit + Markdown.
 # Nothing here calls a model unless you add `--replay` (still offline) or a live sweep.
+# --sarif is uploaded to GitHub code scanning so findings show up in the PR.
 name: crashlab eval
 
 on:
@@ -24,6 +25,7 @@ on:
 
 permissions:
   contents: read
+  security-events: write
 
 jobs:
   eval:
@@ -38,8 +40,14 @@ jobs:
       - name: Grade recorded runs
         run: |
           crashlab eval --checks crashlab_checks.py \\
-            --junit eval-results.xml --markdown eval-summary.md
+            --junit eval-results.xml --markdown eval-summary.md \\
+            --sarif crashlab.sarif --github-annotations
         # GITHUB_STEP_SUMMARY is set by Actions; crashlab eval appends the Markdown there.
+      - name: Upload SARIF
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: crashlab.sarif
 """
 
 _CHECKS = '''\
