@@ -204,6 +204,27 @@ class MemoryConfig(_Cfg):
     )
 
 
+class ContractsLatencyConfig(_Cfg):
+    """A tool call much slower than the p95 recorded in its contract."""
+
+    factor: float = 3.0  # slower than factor x p95 ...
+    min_delta_ms: float = 200.0  # ... and at least this much slower than p95
+    min_calls: int = 3  # contracts built from fewer calls have no reliable p95
+
+
+class ContractsConfig(_Cfg):
+    """Tool contracts (``contracts.*`` findings). Active when a contracts file exists:
+    ``path`` (default ``<store>/contracts.json`` or ``contracts.toml``), written by
+    ``crashlab contracts infer``."""
+
+    path: str | None = None
+    ignore_tools: list[str] = Field(default_factory=list)
+    argument_drift: _Cfg = Field(default_factory=_Cfg)
+    result_drift: _Cfg = Field(default_factory=_Cfg)
+    unknown_tool: _Cfg = Field(default_factory=_Cfg)
+    latency_regression: ContractsLatencyConfig = Field(default_factory=ContractsLatencyConfig)
+
+
 class ChecksConfig(BaseModel):
     """Which built-in runtime checks run, with what thresholds."""
 
@@ -232,6 +253,7 @@ class ChecksConfig(BaseModel):
     tool_fanout: ToolFanoutConfig = Field(default_factory=ToolFanoutConfig)
     system_prompt_leak: SystemPromptLeakConfig = Field(default_factory=SystemPromptLeakConfig)
     memory: MemoryConfig = Field(default_factory=MemoryConfig)
+    contracts: ContractsConfig = Field(default_factory=ContractsConfig)
 
     @model_validator(mode="before")
     @classmethod
@@ -263,6 +285,7 @@ _SECTIONS = (
     "tool_fanout",
     "system_prompt_leak",
     "memory",
+    "contracts",
 )
 
 
