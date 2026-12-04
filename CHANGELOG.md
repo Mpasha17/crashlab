@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Fixes from the SOPGuard trial
+- Added `crashlab.wrap_httpx(client)`, `crashlab.wrap(httpx_client)` and `crashlab.instrument(httpx=True)`: record LLM calls made through raw `httpx` clients (sync/async, streaming) to OpenAI-compatible `/chat/completions` and `/responses` (Groq etc.), Anthropic `/v1/messages`, and Gemini `generateContent`/`streamGenerateContent`; strict replay serves them with no network. New "Raw HTTP clients" docs section; `crashlab proxy` for other languages.
+- `memory.forgotten_fact` ignores values first supplied by a tool result or tool call, so confirming a looked-up email is no longer flagged.
+- `multiagent.runaway_agent` and `blame` ignore retried 429/5xx/timeout attempts; `blame` now counts failed `@crashlab.check`s, attributed to the entry agent.
+- Judge `tool_choice` reads tools listed in the system prompt, and is skipped (not scored 0) when no tool list exists.
+- Anchored system-prompt patches on runs with several distinct system prompts are scoped automatically to the failing step's prompt (or the most common one that fits) with a `when` filter; if none fits, the error lists prompts by index with a suggested `when`.
+- A strict replay whose output differs although every step matched now explains why (code outside a recorded step read state a tool changed) and suggests `@crashlab.tool(side_effect=True)`, `crashlab.snapshot` or `mock_tools`.
+- `crashlab ls --json`; `export-test -o` also takes a `.py` file path (cassettes go in `cassettes/` beside it).
+
 ## 0.0.7 (pre-alpha) - 2026-12-04
 
 Seventh public cut; matches `main` at release. `pip install crashlab`.
