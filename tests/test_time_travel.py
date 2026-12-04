@@ -350,6 +350,13 @@ def test_fork_help_mentions_time_travel():
     assert "--stand-in" in text and "--json" in text
 
 
+def _delta_text(choice) -> str:
+    # recorded fakes yield dicts; replay yields real SDK chunk objects when openai is installed
+    if isinstance(choice, dict):
+        return choice["delta"].get("content") or ""
+    return choice.delta.content or ""
+
+
 def test_streamed_response_edit_is_rechunked():
     from tests.fakes import chunks_for_text
 
@@ -358,7 +365,7 @@ def test_streamed_response_edit_is_rechunked():
             s = client.chat.completions.create(
                 model="m", stream=True, messages=[{"role": "user", "content": "u"}]
             )
-            run.output = "".join(c.choices[0]["delta"].get("content") or "" for c in s if c.choices)
+            run.output = "".join(_delta_text(c.choices[0]) for c in s if c.choices)
 
     streamed(crashlab.wrap(FakeOpenAI([chunks_for_text("original text")])))
     src = crashlab.load("last")
