@@ -43,6 +43,43 @@
 - Memory and state debugging for multi-turn agents: five `memory.*` checks (context truncation, forgotten facts, self-contradiction, stale tool results, unbounded growth), configurable under `[tool.crashlab.checks.memory]`.
 - `crashlab.snapshot(name, state)` records redacted, size-capped agent state; `crashlab state` shows the timeline and `--diff` key-level changes, and `crashlab memory` reports findings with turn-level evidence, with optional `--judge` confirmation. Docs: docs/memory.md.
 
+### Cost, latency and token anomalies (see `docs/anomalies.md`)
+
+- `crashlab anomalies` / `crashlab.detect_anomalies()`: cost, latency, token, step-count, tool-call and
+  error-rate anomaly detection across the run fleet. Robust median/MAD (or z-score / IQR) scoring per
+  agent + model + prompt-version group, change-point detection (last N runs vs the baseline before them),
+  and per-step outliers (one LLM or tool call far slower or larger than usual).
+- Severity low/medium/high, `--since`, `--json`, `--fail-on high` for CI, and `--webhook` alerts via the
+  existing alert sinks (`kind="anomaly"`). See docs/anomalies.md.
+
+### SARIF and GitHub annotations (see `docs/sarif.md`)
+
+- SARIF 2.1.0 export for GitHub code scanning and the VS Code SARIF viewer: `crashlab sarif RUN -o out.sarif`, plus `--sarif PATH` and `--github-annotations` on `crashlab check` and `crashlab eval`.
+- The log covers runtime findings, failed `@crashlab.check` oracles, declarative rule violations, guard interventions and eval failures. Severity maps to SARIF `note` / `warning` / `error`.
+- Locations use a step's captured file and line when present; otherwise a logical location of `run_id/step`. `partialFingerprints` are stable so GitHub can match alerts.
+- `--github-annotations` prints `::error file=…,line=…::msg` workflow commands, and appends a findings table to `$GITHUB_STEP_SUMMARY` when set.
+- `crashlab init` CI scaffolding now writes `--sarif crashlab.sarif` and uploads it with `github/codeql-action/upload-sarif` (`security-events: write`).
+- Docs: `docs/sarif.md`. Python API: `crashlab.sarif.build_sarif` / `write_sarif` / `validate_sarif`.
+
+### Time-travel debugging (see `docs/time-travel.md`)
+
+- Time-travel debugging: `crashlab.fork(run, at=N, edit=...)` replays steps < N from the cassette, then edits step N itself (LLM reply text or tool calls for OpenAI chat/Responses, LiteLLM and Anthropic, streamed or not; tool result/error; system prompt; a message; model params) and continues live or on a stand-in (`responder=` function, or `"parent"` / `live=False` for a fully offline fork).
+- What-if batches: `crashlab.what_if(run, at=N, edits={...}, check=...)` forks one child per edit and reports which pass; children are tagged `what-if:<parent>:<step>`.
+- `crashlab fork --set-response TEXT / --set-tool-result JSON` (repeat for a batch table), `--stand-in parent|MODULE:FN`, `--live`, `--json`; `crashlab fork tree RUN` shows fork lineage and `crashlab fork diff CHILD` diffs a fork against its parent.
+- New `crashlab.timetravel` module (`lineage`, `fork_diff`, `Response`, `StandInRequest`) and docs/time-travel.md; `crashlab.fork` keeps its old `at_step=`/`patch=` signature.
+
+### Tool contracts and mocks (see `docs/tool-contracts.md`)
+
+- Tool contracts: `crashlab contracts infer|show|check` (and `crashlab.infer_contracts` / `check_contracts`) infer a per-tool contract from recorded runs (argument and result JSON schemas, p50/p95 latency, error rate, examples), written to `.crashlab/contracts.json` (or TOML).
+- New `contracts.*` runtime checks flag argument drift, result-shape drift (an upstream API changed), unknown tools and latency regressions; they run while recording and in `crashlab check` once a contracts file exists, and `contracts check --fail-on-drift` gates CI.
+- `crashlab.mock_tools({...}, from_run=, contracts=, strict=)`: context manager/decorator serving canned, recorded or contract-generated tool results, reusing `crashlab.faults` for `latency=`, `error=` and `malformed=`. See docs/tool-contracts.md.
+
+### Multi-agent graph and blame (see `docs/multi-agent.md`)
+
+- Multi-agent debugging: `crashlab agents RUN` rebuilds the agent graph from a recording (handoffs, agents called as tools, `with crashlab.agent("name")` sub-agents) as a tree with the message passed on each edge, a per-agent steps/tokens/cost/errors table, `--json`, `--mermaid` and `--dot`. `crashlab blame RUN` ranks which agent first introduced a failure and which only inherited it.
+- Five new `multiagent.*` checks (config under `[tool.crashlab.checks.multiagent]`): `ping_pong` (handoff loops), `dropped_handoff`, `context_lost` (sender's ids, emails, dates or amounts missing from the receiver's input), `runaway_agent` (steps or cost far above siblings), `orphan_agent`.
+- `crashlab.agent("name")` is now also a context manager / decorator that labels a sub-agent and records the delegation. Python: `crashlab.multiagent.build_graph / analyze / blame`.
+
 ## 0.0.6 (pre-alpha) - 2026-11-20
 
 Sixth public cut; matches `main` at release. `pip install crashlab`.

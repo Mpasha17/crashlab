@@ -244,7 +244,7 @@ Evidence: [live scoreboard](https://github.com/Mpasha17/crashlab/blob/main/docs/
   `stats`, `timeline`, `ui`, `eval`, `sweep`, `bisect`, `score`, `baseline`, `rules`,
   `doctor`, `init`, `profile`, `context`, `audit-tools`, `dataset`, `fuzz`, `simulate`,
   `proxy`, `bundle`, `unbundle`, `audit-secrets`, `redact-run`, `tag`, `rm`, `prune`,
-  `judge`, `guard-report`, `repair`, `prompts`, `memory`, `state` (`crashlab --help`); in Python, `crashlab.load("last")`. `scripts/smoke.sh` runs every
+  `judge`, `guard-report`, `repair`, `prompts`, `memory`, `state`, `anomalies`, `sarif`, `contracts`, `agents`, `blame` (`crashlab --help`); in Python, `crashlab.load("last")`. `scripts/smoke.sh` runs every
   command end to end offline against a fake model server, in CI.
 
 - **Auto-instrumentation:** `crashlab.instrument()` / `uninstrument()` patches OpenAI,
@@ -655,6 +655,10 @@ Samples are small and the intervals are wide; details, all CIs and caveats in
 | Auto-repair loop | [docs/repair.md](https://github.com/Mpasha17/crashlab/blob/main/docs/repair.md) |
 | Prompt versions and A/B | [docs/prompts.md](https://github.com/Mpasha17/crashlab/blob/main/docs/prompts.md) |
 | Memory and state debugging | [docs/memory.md](https://github.com/Mpasha17/crashlab/blob/main/docs/memory.md) |
+| Cost and latency anomalies | [docs/anomalies.md](https://github.com/Mpasha17/crashlab/blob/main/docs/anomalies.md) |
+| SARIF and GitHub annotations | [docs/sarif.md](https://github.com/Mpasha17/crashlab/blob/main/docs/sarif.md) |
+| Time-travel debugging | [docs/time-travel.md](https://github.com/Mpasha17/crashlab/blob/main/docs/time-travel.md) |
+| Tool contracts and mocks | [docs/tool-contracts.md](https://github.com/Mpasha17/crashlab/blob/main/docs/tool-contracts.md) |
 | Importing traces | [docs/importing-traces.md](https://github.com/Mpasha17/crashlab/blob/main/docs/importing-traces.md) |
 | Framework integrations | [docs/integrations.md](https://github.com/Mpasha17/crashlab/blob/main/docs/integrations.md) |
 | Case studies | [docs/case-studies/](https://github.com/Mpasha17/crashlab/blob/main/docs/case-studies/README.md) |
