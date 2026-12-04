@@ -1483,10 +1483,22 @@ def check_cmd(
         ".crashlab/rules.* or [tool.crashlab.rules] in pyproject.toml; 'off' skips.",
     ),
     as_json: bool = typer.Option(False, "--json", help="Machine-readable results."),
+    sarif_path: Path | None = typer.Option(  # noqa: B008
+        None,
+        "--sarif",
+        help="Write a SARIF 2.1.0 log of findings and failed checks.",
+        metavar="PATH",
+    ),
+    github_annotations: bool = typer.Option(
+        False,
+        "--github-annotations",
+        help="Print GitHub Actions workflow commands for findings and failed checks.",
+    ),
 ) -> None:
     """Check stored runs: the @crashlab.check outcome oracles (pass / fail), optional
     declarative rules, and the built-in runtime checks (findings). Exit 1 if an
-    oracle or rule fails (or --fail-on hits)."""
+    oracle or rule fails (or --fail-on hits). --sarif PATH writes a SARIF 2.1.0
+    log; --github-annotations prints workflow commands for PR annotations."""
     from .checks import evaluate, replace_findings, resolve_config
 
     console = _console()
@@ -1528,6 +1540,7 @@ def check_cmd(
     many = len(refs) > 1
     failed = False
     report = []
+    checked: list[Run] = []
     summary = Table(title="crashlab check", title_justify="left") if many else None
     if summary is not None:
         for col in ("run", "name", "outcome", "findings"):
@@ -1560,6 +1573,7 @@ def check_cmd(
             failed = True
         if save:
             store.update_run(run)
+        checked.append(run)
         report.append(
             {
                 "run_id": run.run_id,
@@ -1604,6 +1618,16 @@ def check_cmd(
         typer.echo(json.dumps(report if many or all_runs else report[0], indent=2, default=str))
     elif summary is not None:
         console.print(summary)
+    if sarif_path is not None or github_annotations:
+        from .sarif import apply_cli_outputs, build_sarif
+
+        apply_cli_outputs(
+            build_sarif(checked, automation_id="crashlab/check"),
+            sarif_path=sarif_path,
+            github_annotations=github_annotations,
+            as_json=as_json,
+            echo=None if as_json else (lambda msg: console.print(msg)),
+        )
     if failed:
         raise typer.Exit(code=1)
 
@@ -2450,7 +2474,10 @@ _HELP_PANELS = (
     ),
     ("Evaluate", ("eval", "sweep", "rules", "score", "judge", "simulate", "baseline", "prompts")),
     ("Replay and fork", ("replay", "fork", "stress", "fuzz", "proxy")),
-    ("Share and benchmark", ("export", "import", "bundle", "unbundle", "dataset", "bench")),
+    (
+        "Share and benchmark",
+        ("export", "import", "sarif", "bundle", "unbundle", "dataset", "bench"),
+    ),
 )
 
 
@@ -2512,6 +2539,7 @@ from . import cli_proxy as _cli_proxy  # noqa: E402,F401  registers proxy
 from . import cli_repair as _cli_repair  # noqa: E402,F401  registers repair
 from . import cli_rubrics as _cli_rubrics  # noqa: E402,F401  registers score
 from . import cli_rules as _cli_rules  # noqa: E402,F401  registers rules
+from . import cli_sarif as _cli_sarif  # noqa: E402,F401  registers sarif
 from . import cli_sim as _cli_sim  # noqa: E402,F401  registers simulate
 from . import cli_store as _cli_store  # noqa: E402,F401  registers tag / rm / prune
 

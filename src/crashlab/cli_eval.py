@@ -121,6 +121,17 @@ def eval_cmd(
     no_cache: bool = typer.Option(
         False, "--no-cache", help="Ignore and do not write the judge verdict cache."
     ),
+    sarif_path: Path | None = typer.Option(  # noqa: B008
+        None,
+        "--sarif",
+        help="Write a SARIF 2.1.0 log of eval failures and findings.",
+        metavar="PATH",
+    ),
+    github_annotations: bool = typer.Option(
+        False,
+        "--github-annotations",
+        help="Print GitHub Actions workflow commands for eval failures and findings.",
+    ),
 ) -> None:
     """Grade many recorded runs for CI: oracles, runtime checks and optional budgets.
 
@@ -131,7 +142,8 @@ def eval_cmd(
     --min-score) grades each run 0–100 with a weighted rubric and fails runs
     that score below the threshold; omitted, behavior is unchanged. --judge NAME
     (repeatable) adds LLM-as-judge verdicts, cached on disk so CI re-runs are free;
-    --judge-threshold overrides their pass thresholds.
+    --judge-threshold overrides their pass thresholds. --sarif PATH writes a
+    SARIF 2.1.0 log; --github-annotations prints workflow commands for PR annotations.
     """
     from .suite import eval_runs
 
@@ -186,6 +198,16 @@ def eval_cmd(
         console.print(f"wrote markdown {_e(markdown)}")
     if junit is not None and not as_json:
         console.print(f"wrote JUnit {_e(junit)}")
+    if sarif_path is not None or github_annotations:
+        from .sarif import apply_cli_outputs, sarif_from_eval
+
+        apply_cli_outputs(
+            sarif_from_eval(report, store=store),
+            sarif_path=sarif_path,
+            github_annotations=github_annotations,
+            as_json=as_json,
+            echo=None if as_json else (lambda msg: console.print(msg)),
+        )
     if report.failed or report.errored:
         raise typer.Exit(code=1)
 
