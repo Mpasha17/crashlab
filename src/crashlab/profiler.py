@@ -245,7 +245,13 @@ def _tool_leaderboard(run: Run) -> list[ToolProfile]:
 
 
 def _cache_opportunity(run: Run) -> CacheOpportunity:
-    chats = [s for s in sorted(run.steps, key=lambda s: s.idx) if s.operation == "chat"]
+    # a failed call (rate limit, timeout) carries no usage and is retried with the same prompt;
+    # counting it would add "redundant" tokens for a request the provider never processed
+    chats = [
+        s
+        for s in sorted(run.steps, key=lambda s: s.idx)
+        if s.operation == "chat" and s.error is None
+    ]
     pairs: list[CachePair] = []
     redundant = 0
     total_input = 0

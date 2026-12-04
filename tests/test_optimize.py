@@ -531,6 +531,13 @@ def test_cli_table_and_footer(store):
     assert "total" in out and "per 1,000 runs" in out and "$100.00" in out
 
 
+def test_cli_table_has_no_leaked_rich_markup(store):
+    _run(store, 1, lambda rid: [chat(rid, i, "same", "a", cost=0.05) for i in range(3)])
+    out = _plain(_cli("optimize").output)
+    for tag in ("[bold]", "[/]", "[dim]", "[/bold]", "[/dim]"):
+        assert tag not in out, out
+
+
 def test_cli_json(store):
     _run(store, 1, lambda rid: [chat(rid, i, "same", "a", cost=0.05) for i in range(3)])
     data = json.loads(_cli("optimize", "--json", "--min-savings", "1").output)

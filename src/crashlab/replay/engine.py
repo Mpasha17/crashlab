@@ -231,7 +231,8 @@ class Replayer:
                 return self._diverge(
                     "exception",
                     f"replay raised {type(exc).__name__}: {str(exc)[:200]} but the recording "
-                    + (f"raised {src.error.type}" if src.error else "finished without error"),
+                    + (f"raised {src.error.type}" if src.error else "finished without error")
+                    + _missing_env_hint(exc, at_import=False),
                 )
         elif exc is None and src.status == "error":
             return self._diverge(
@@ -605,15 +606,20 @@ def _import_target(entrypoint: str, target: str) -> Any:
     return module
 
 
-def _missing_env_hint(exc: BaseException) -> str:
-    """``os.environ["GROQ_API_KEY"]`` at import: say that replay needs no real value."""
+def _missing_env_hint(exc: BaseException, at_import: bool = True) -> str:
+    """``os.environ["GROQ_API_KEY"]`` at import or while the agent runs: say that replay
+    needs no real value."""
     name = exc.args[0] if isinstance(exc, KeyError) and exc.args else None
     if not isinstance(name, str) or not re.fullmatch(r"[A-Z][A-Z0-9_]*", name):
         return ""
+    reads = (
+        f"The module reads ${name} when it is imported" if at_import else f"The agent reads ${name}"
+    )
+    tail = ", or read it inside the agent function" if at_import else ""
     return (
-        f". The module reads ${name} when it is imported. Replay and exported tests serve "
+        f". {reads}. Replay and exported tests serve "
         f"every call from the cassette, so any value works where they run (in CI, set "
-        f"{name} to a dummy value such as 'unused'), or read it inside the agent function"
+        f"{name} to a dummy value such as 'unused'){tail}"
     )
 
 

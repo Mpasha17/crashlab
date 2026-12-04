@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 import typer
+from rich.text import Text
 from rich.tree import Tree
 
 from .cli import Table, _console, _cost_text, _e, app
@@ -123,9 +124,9 @@ def agents_cmd(
             continue
         cost = _cost_text(n.cost_usd) if n.cost_usd is not None else ""
         first = "" if n.first_error is None else f"step {n.first_error}"
-        errors = f"[red]{n.errors}[/]" if n.errors else "0"
+        errors = Text(str(n.errors), style="red") if n.errors else "0"
         table.add_row(
-            _e(n.name), str(len(n.steps)), str(n.llm_calls), str(n.tool_calls),
+            n.name, str(len(n.steps)), str(n.llm_calls), str(n.tool_calls),
             str(n.total_tokens or ""), cost, errors, first,
         )  # fmt: skip
     console.print(table)
@@ -138,9 +139,7 @@ def agents_cmd(
     for col in ("kind", "severity", "steps", "what"):
         ftable.add_column(col)
     for f in findings:
-        ftable.add_row(
-            _e(f.kind), f.severity, ", ".join(str(i) for i in f.steps[:6]), _e(f.message)
-        )
+        ftable.add_row(f.kind, f.severity, ", ".join(str(i) for i in f.steps[:6]), f.message)
     console.print(ftable)
     raise typer.Exit(code=1 if strict else 0)
 
@@ -179,7 +178,7 @@ def blame_cmd(
     for i, b in enumerate(report.ranking, 1):
         role = b.role if b.caused_by is None else f"{b.role} (from {b.caused_by})"
         fault = "" if b.first_fault is None else f"step {b.first_fault}"
-        table.add_row(str(i), _e(b.agent), f"{b.score:.0%}", _e(role), fault, _e(b.reason))
+        table.add_row(str(i), b.agent, f"{b.score:.0%}", role, fault, b.reason)
     console.print(table)
     top = report.ranking[0]
     tail = f"; downstream: {', '.join(top.downstream)}" if top.downstream else ""

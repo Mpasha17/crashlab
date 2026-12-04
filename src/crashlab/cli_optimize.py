@@ -157,8 +157,10 @@ def _print(report, limit: int, written: str | None, skipped: list[str], asked: b
         table.add_row(
             str(i),
             r.kind.replace("_", " "),
-            f"{_e(r.title)}\n[dim]{_e(r.agent)}: {r.runs} run(s), evidence "
-            f"{_e(', '.join(r.evidence[:2]))}[/]",
+            Text.from_markup(
+                f"{_e(r.title)}\n[dim]{_e(r.agent)}: {r.runs} run(s), evidence "
+                f"{_e(', '.join(r.evidence[:2]))}[/]"
+            ),
             _usd(r.est_savings_usd),
             _usd(r.est_savings_per_1k_runs),
             _ms(r.est_latency_ms),
@@ -167,10 +169,10 @@ def _print(report, limit: int, written: str | None, skipped: list[str], asked: b
         )
     table.add_section()
     table.add_row(
-        "", "[bold]total[/]", "[dim]sum of the rows; they can overlap[/]",
-        f"[bold]{_usd(report.total_savings_usd)}[/]",
-        f"[bold]{_usd(report.total_savings_per_1k_runs)}[/]",
-        f"[bold]{_ms(report.total_latency_ms)}[/]", "", "",
+        "", Text("total", style="bold"), Text("sum of the rows; they can overlap", style="dim"),
+        Text(_usd(report.total_savings_usd), style="bold"),
+        Text(_usd(report.total_savings_per_1k_runs), style="bold"),
+        Text(_ms(report.total_latency_ms), style="bold"), "", "",
     )  # fmt: skip
     console.print(table)
     more = f" (showing {len(shown)})" if len(shown) < len(recs) else ""

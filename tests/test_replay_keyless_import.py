@@ -87,3 +87,34 @@ def test_a_missing_env_var_at_import_names_the_fix(tmp_path, monkeypatch):
     msg = str(err.value)
     assert "GROQ_API_KEY" in msg and "any value" in msg and "'unused'" in msg, msg
     assert "REDACTED" not in msg, msg  # the redactor ate "NAME=unused"
+
+
+RUNTIME_KEY = """
+import os
+import crashlab
+
+@crashlab.tool()
+def add(a: int, b: int) -> int:
+    return a + b
+
+@crashlab.agent(name="runtime-key-bot")
+def run_agent(x: int) -> int:
+    key = os.environ["GROQ_API_KEY"]  # read when the agent runs, not at import
+    return add(x, len(key) and 1)
+"""
+
+
+def test_replay_names_a_key_the_agent_reads_while_running(tmp_path, monkeypatch):
+    """A runtime ``os.environ["GROQ_API_KEY"]`` KeyError during replay says any value works."""
+    monkeypatch.setenv("GROQ_API_KEY", "gsk-fake")
+    mod = _module(tmp_path, monkeypatch, "runtimekeybot", RUNTIME_KEY)
+    mod.run_agent(1)
+    run = crashlab.load("last")
+
+    monkeypatch.delenv("GROQ_API_KEY")
+    sys.modules.pop("runtimekeybot", None)
+    with pytest.raises(crashlab.DivergenceError) as info:
+        crashlab.replay(run.run_id)
+    msg = str(info.value)
+    assert "KeyError: 'GROQ_API_KEY'" in msg
+    assert "dummy value" in msg and "$GROQ_API_KEY" in msg

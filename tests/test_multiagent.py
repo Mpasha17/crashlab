@@ -611,6 +611,13 @@ def test_cli_agents_tree_table_and_findings() -> None:
     assert res.exit_code == 1
 
 
+def test_cli_agents_table_has_no_leaked_rich_markup() -> None:
+    _save(_oa_handoff(full_history=False))
+    res = runner.invoke(app, ["agents", "last"], env={"COLUMNS": "200"})
+    out = _plain(res.output)
+    assert "[red]" not in out and "[/]" not in out, out
+
+
 def test_cli_agents_clean_run_and_json() -> None:
     _save(_oa_handoff())
     res = runner.invoke(app, ["agents", "last", "--strict"], env={"COLUMNS": "200"})

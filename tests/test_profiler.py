@@ -118,6 +118,22 @@ def test_profile_estimates_redundant_prompt_prefix_tokens(crashlab_dir):
     assert cache.estimated_redundant_tokens == pair.estimated_redundant_tokens
 
 
+def test_cache_opportunity_ignores_failed_calls(crashlab_dir):
+    from crashlab.models import ErrorInfo
+
+    rid = "01PROFILE00000000000000002"
+    err = ErrorInfo(type="openai.RateLimitError", message="429 rate limit")
+    steps = [
+        chat(rid, 0, "Refund my order A17", "ok", tokens=(100, 10), at=T0),
+        chat(rid, 1, "Refund my order A17", tokens=(0, 0), error=err, at=T0 + timedelta(seconds=1)),
+        chat(rid, 2, "Refund my order A17", "ok", tokens=(100, 10), at=T0 + timedelta(seconds=2)),
+    ]
+    run = Run(run_id=rid, name="retry", status="ok", started_at=T0, steps=steps)
+    cache = profile_run(run).cache
+    assert cache.consecutive_pairs == 1  # the failed call is not a prompt the provider processed
+    assert cache.estimated_redundant_tokens <= cache.total_input_tokens
+
+
 def test_profile_what_if_defaults_and_custom_models(crashlab_dir):
     run = _run_with_overlap(Store(crashlab_dir))
     profile = profile_run(run)
