@@ -1388,6 +1388,10 @@ def build(cfg: ChecksConfig) -> list[Detector]:
         from ..multiagent import build_detectors as build_multiagent
 
         out.extend(build_multiagent(cfg.multiagent))
+    if cfg.toolcall.enabled:
+        from ..toolcall import build_detectors as build_toolcall
+
+        out.extend(build_toolcall(cfg.toolcall, cfg.suspicious_tool_result))
     return out
 
 
@@ -1420,4 +1424,6 @@ KINDS = (
     "multiagent.context_lost",
     "multiagent.runaway_agent",
     "multiagent.orphan_agent",
+    "toolcall.fabricated_id",
+    "toolcall.ignored_result",
 )

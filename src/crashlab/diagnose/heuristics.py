@@ -116,6 +116,9 @@ _FINDING_RULES: dict[str, tuple[TaxonomyLabel | None, int]] = {
     "multiagent.context_lost": (TaxonomyLabel.TASK_SPEC_VIOLATION, 5),
     "multiagent.runaway_agent": (None, 8),
     "multiagent.orphan_agent": (None, 9),
+    # tool-call hallucination: invented arguments, a failure the answer papered over
+    "toolcall.fabricated_id": (TaxonomyLabel.BAD_TOOL_ARGUMENTS, 2),
+    "toolcall.ignored_result": (TaxonomyLabel.TOOL_ERROR_MISHANDLED, 4),
 }
 
 

@@ -91,3 +91,40 @@ print(audit.ok, audit.unused, audit.called)
 for issue in audit.issues:
     print(issue.severity, issue.kind, issue.tool, issue.message)
 ```
+
+## Tool-call hallucination checks (`toolcall.*`)
+
+The runtime checks (the ones `crashlab check`, `crashlab eval` and live recording run)
+also catch a model that makes up or ignores things around a tool call. They read the
+normalized steps, so they work the same for OpenAI chat, OpenAI responses, Anthropic,
+LiteLLM and GenAI runs, live or from a stored or imported trace.
+
+| Finding | What it means |
+| --- | --- |
+| `bad_tool_args` | The model called a tool that was not offered in that request, sent arguments that are not valid JSON, or broke the offered JSON schema (missing `required` keys, wrong types, unknown keys when `additionalProperties` is `false`). This check already covers what would be unknown-tool, invalid-args and malformed-JSON findings, so they are not reported a second time. |
+| `toolcall.fabricated_id` | An argument holds a UUID, URL, numeric id (under an id-like key such as `order_id`) or order-style reference (`ORD-48213`, `INV_2024_0042`) that appears nowhere in the system prompt, the messages, the run input or any earlier tool result or tool call. Severity `warn`: it is a heuristic. |
+| `toolcall.ignored_result` | A tool failed (it raised, or returned an error object, an HTML error page or a failed status), no later call of that tool worked, and the final answer either claims success (`error`) or never mentions the problem (`warn`). An answer that admits the problem, or a retry that succeeded, is fine. A run where every side-effect tool failed and the answer claims success is reported by `failed_side_effect_claim` instead. |
+
+`toolcall.fabricated_id` keeps false positives low on purpose. It only looks at values
+that look like ids (not names, dates, prose or plain numbers like `limit: 100`), compares
+ignoring case and `-` / `_` / `#` differences, skips arguments that callers generate
+(`idempotency_key`, `request_id`, `trace_id`, `session_id`, `nonce` and similar), and
+stays silent when the request holds no context to compare against.
+
+Configure under `[tool.crashlab.checks.toolcall]` in `pyproject.toml`, or per agent with
+`@crashlab.agent(checks={"toolcall": {...}})`:
+
+```toml
+[tool.crashlab.checks.toolcall.fabricated_id]
+ignore_keys = ["account_id"]      # arguments the model may choose
+ignore_tools = ["create_ticket"]
+allow_patterns = ["^TMP-"]        # values that are fine anywhere
+min_digits = 5                    # shortest purely numeric id looked at
+
+[tool.crashlab.checks.toolcall.ignored_result]
+flag_silent = false               # only flag a claimed success
+```
+
+Turn a check off with `{"toolcall": False}` or `{"toolcall": {"ignored_result": False}}`;
+`crashlab check RUN` shows the findings, and they carry evidence quotes from the call
+arguments or the final answer.

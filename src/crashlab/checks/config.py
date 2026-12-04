@@ -269,6 +269,31 @@ class MultiAgentConfig(_Cfg):
     orphan_agent: MultiAgentOrphanConfig = Field(default_factory=MultiAgentOrphanConfig)
 
 
+class ToolCallFabricatedIdConfig(_Cfg):
+    """An id / URL / reference in a tool call's arguments that appears nowhere in the
+    conversation or earlier tool results."""
+
+    min_digits: int = 4  # shortest purely numeric id looked at (only under id-like keys)
+    ignore_keys: list[str] = Field(default_factory=list)  # argument names the model may invent
+    ignore_tools: list[str] = Field(default_factory=list)
+    allow_patterns: list[str] = Field(default_factory=list)  # regexes of values that are fine
+
+
+class ToolCallIgnoredResultConfig(_Cfg):
+    """A final answer that ignores a tool failure or claims success after one."""
+
+    flag_silent: bool = True  # also flag an answer that never mentions the failure
+    ignore_tools: list[str] = Field(default_factory=list)
+
+
+class ToolCallConfig(_Cfg):
+    """Tool-call hallucination checks (``toolcall.*`` findings). Unknown tools, invalid
+    arguments and unparseable JSON arguments are reported by ``bad_tool_args``."""
+
+    fabricated_id: ToolCallFabricatedIdConfig = Field(default_factory=ToolCallFabricatedIdConfig)
+    ignored_result: ToolCallIgnoredResultConfig = Field(default_factory=ToolCallIgnoredResultConfig)
+
+
 class ChecksConfig(BaseModel):
     """Which built-in runtime checks run, with what thresholds."""
 
@@ -299,6 +324,7 @@ class ChecksConfig(BaseModel):
     memory: MemoryConfig = Field(default_factory=MemoryConfig)
     contracts: ContractsConfig = Field(default_factory=ContractsConfig)
     multiagent: MultiAgentConfig = Field(default_factory=MultiAgentConfig)
+    toolcall: ToolCallConfig = Field(default_factory=ToolCallConfig)
 
     @model_validator(mode="before")
     @classmethod
@@ -332,6 +358,7 @@ _SECTIONS = (
     "memory",
     "contracts",
     "multiagent",
+    "toolcall",
 )
 
 
