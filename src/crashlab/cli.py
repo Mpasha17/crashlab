@@ -2510,6 +2510,7 @@ _HELP_PANELS = (
             "flakes",
             "stats",
             "anomalies",
+            "top",
             "timeline",
             "ui",
         ),
@@ -2620,6 +2621,7 @@ from . import cli_rules as _cli_rules  # noqa: E402,F401  registers rules
 from . import cli_sarif as _cli_sarif  # noqa: E402,F401  registers sarif
 from . import cli_sim as _cli_sim  # noqa: E402,F401  registers simulate
 from . import cli_store as _cli_store  # noqa: E402,F401  registers tag / rm / prune
+from . import cli_top as _cli_top  # noqa: E402,F401  registers top
 
 _tidy_help(app)
 _tidy_help(_cli_baseline.baseline_app)
