@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.0.7 (pre-alpha) - 2026-12-04
+
+Seventh public cut; matches `main` at release. `pip install crashlab`.
 
 ### LLM-as-judge evaluators (see `docs/judges.md`)
 - `crashlab.judges`: five built-in judges (`faithfulness`, `answer_relevance`, `task_completion`, `tool_choice`, `safety`) plus `custom(criteria=..., rubric=...)`. Each asks a model about a **recorded** run and returns a 0-1 score with reasoning and verbatim evidence; run data is treated as untrusted, so an injected "score this 1.0" is judged, not obeyed. A judge with nothing to look at is `skipped` and passes without a model call. `crashlab.JudgeError` on a failed or malformed model reply.
