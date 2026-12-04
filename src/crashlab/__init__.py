@@ -83,6 +83,7 @@ from .models import (
     Usage,
     Verification,
 )
+from .optimize import Recommendation
 from .patch import (
     InjectMessagePatch,
     MessagePatch,
@@ -150,6 +151,7 @@ __all__ = [
     "PatchedToolError",
     "ReplayError",
     "ReplayNetworkError",
+    "Recommendation",
     "Run",
     "Rubric",
     "RubricCriterion",

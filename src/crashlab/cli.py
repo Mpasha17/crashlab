@@ -2510,6 +2510,7 @@ _HELP_PANELS = (
             "flakes",
             "stats",
             "anomalies",
+            "optimize",
             "timeline",
             "ui",
         ),
@@ -2612,6 +2613,7 @@ from . import cli_memory as _cli_memory  # noqa: E402,F401  registers memory / s
 from . import cli_multiagent as _cli_multiagent  # noqa: E402,F401  registers agents / blame
 from . import cli_obs as _cli_obs  # noqa: E402,F401  registers stats / timeline / ui
 from . import cli_ops as _cli_ops  # noqa: E402,F401  registers doctor / init / profile
+from . import cli_optimize as _cli_optimize  # noqa: E402,F401  registers optimize
 from . import cli_prompts as _cli_prompts  # noqa: E402,F401  registers prompts
 from . import cli_proxy as _cli_proxy  # noqa: E402,F401  registers proxy
 from . import cli_repair as _cli_repair  # noqa: E402,F401  registers repair
