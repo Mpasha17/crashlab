@@ -2427,6 +2427,7 @@ _HELP_PANELS = (
             "check",
             "flakes",
             "stats",
+            "anomalies",
             "timeline",
             "ui",
         ),
@@ -2494,6 +2495,7 @@ def _tidy_help(typer_app: typer.Typer) -> None:
         _apply_help(info, callback=inst)
 
 
+from . import cli_anomaly as _cli_anomaly  # noqa: E402,F401  registers anomalies
 from . import cli_audit as _cli_audit  # noqa: E402,F401  registers context / audit-tools
 from . import cli_baseline as _cli_baseline  # noqa: E402,F401  registers baseline
 from . import cli_bisect as _cli_bisect  # noqa: E402,F401  registers bisect

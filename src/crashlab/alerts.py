@@ -37,7 +37,7 @@ __all__ = [
 log = logging.getLogger("crashlab.alerts")
 log.addHandler(logging.NullHandler())
 
-AlertKind = Literal["failed", "finding", "cost", "latency"]
+AlertKind = Literal["failed", "finding", "cost", "latency", "anomaly"]
 WebhookFormat = Literal["json", "slack", "discord"]
 _WEBHOOK_FORMATS = ("json", "slack", "discord")
 _WEBHOOK_PATH_MARKERS = ("/services/", "/webhooks/", "/hooks/")

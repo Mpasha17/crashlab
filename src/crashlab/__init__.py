@@ -45,6 +45,7 @@ from . import (
     suite,
 )
 from ._version import __version__
+from .anomaly import Anomaly, detect_anomalies
 from .capture import agent, child_env, clear_fakes, fake_tool, record, tool, wrap
 from .checks import ChecksConfig, CircuitBreakerError
 from .compare import RunDiff, diff
@@ -109,6 +110,8 @@ from .stress import stress_run
 from .verify import VerifyError, check, run_checks, verify
 
 __all__ = [
+    "Anomaly",
+    "detect_anomalies",
     "DiagnoseError",
     "diagnose",
     "propose_fixes",
