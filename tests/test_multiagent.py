@@ -54,7 +54,7 @@ def _chat(idx: int, agent: str | None, messages: list[dict[str, Any]], *,
           call: tuple[str, str] | tuple[str, str, dict] | None = None, text: str = "",
           tokens: tuple[int, int] | None = None, error: bool = False,
           cost: float | None = None, span: str | None = None,
-          parent: str | None = None) -> Step:  # fmt: skip
+          parent: str | None = None, status: int | None = None) -> Step:  # fmt: skip
     resp: dict[str, Any] = {"messages": [], "tool_calls": []}
     if call:
         args = call[2] if len(call) > 2 else {}
@@ -75,7 +75,9 @@ def _chat(idx: int, agent: str | None, messages: list[dict[str, Any]], *,
         run_id="r", idx=idx, span_id=span or f"s{idx}", parent_span_id=parent, operation="chat",
         name="m", request_hash="h", request={"system": f"You are {agent}.", "messages": messages},
         response=None if error else resp, attributes=attrs,
-        error=ErrorInfo(type="APIError", message="boom") if error else None,
+        error=ErrorInfo(type="APIError" if status is None else "openai.RateLimitError",
+                        message="boom" if status is None else f"Error code: {status}",
+                        status_code=status) if error else None,
     )  # fmt: skip
 
 
@@ -676,3 +678,77 @@ def test_cli_blame_unexplained_failure_exits_1_and_clean_run_exits_0() -> None:
     _save(_oa_handoff())
     res = runner.invoke(app, ["blame", "last"], env={"COLUMNS": "200"})
     assert res.exit_code == 0 and "no faulty steps" in " ".join(_plain(res.output).split())
+
+
+# --- recovered transient errors (retried 429 / 5xx / timeouts) --------------------------
+
+
+def _fanout_with_retries(retried: int) -> Run:
+    """w0 / w1 do 2 steps of work; w2 does 2 too, but each is preceded by ``retried`` 429s."""
+    steps: list[Step] = []
+    idx = 0
+    for n, agent in enumerate(("w0", "w1", "w2")):
+        steps.append(_invoke(idx, agent, args={"message": f"job {n}"}, span=f"i{n}"))
+        idx += 1
+        for k in range(2):
+            if agent == "w2":
+                for _ in range(retried):
+                    steps.append(_chat(idx, agent, [_text("user", f"job {n} step {k}")], error=True,
+                                       status=429, parent=f"i{n}"))  # fmt: skip
+                    idx += 1
+            steps.append(_chat(idx, agent, [_text("user", f"job {n} step {k}")], text="x",
+                               tokens=(10, 5), parent=f"i{n}"))  # fmt: skip
+            idx += 1
+    return _run(steps)
+
+
+def test_runaway_ignores_recovered_429_retries() -> None:
+    noisy = _fanout_with_retries(5)  # 12 recorded chat steps for w2, only 2 of them real
+    assert not [f for f in ma.multiagent_findings(noisy) if f.kind == "multiagent.runaway_agent"]
+    assert ma.recovered_errors(noisy)  # the retried attempts were recognised
+
+
+def test_runaway_still_counts_unrecovered_errors() -> None:
+    steps = [_invoke(0, "w0", span="i0"), _chat(1, "w0", [USER], text="x", parent="i0"),
+             _invoke(2, "w1", span="i1"), _chat(3, "w1", [USER], text="x", parent="i1"),
+             _invoke(4, "w2", span="i2")]  # fmt: skip
+    steps += [_chat(5 + k, "w2", [USER], error=True, status=429, parent="i2") for k in range(12)]
+    assert ma.recovered_errors(_run(steps)) == set()  # never succeeded: not "recovered"
+    (f,) = [x for x in ma.multiagent_findings(_run(steps)) if x.kind == "multiagent.runaway_agent"]
+    assert f.key == "w2"
+
+
+def test_blame_ignores_recovered_429_on_a_passing_run() -> None:
+    run = _run([
+        _chat(0, "support", [USER], error=True, status=429),
+        _chat(1, "support", [USER], text="hi"),
+        _chat(2, "sim", [USER], error=True, status=429),
+        _chat(3, "sim", [USER], text="ok"),
+    ])  # fmt: skip
+    report = ma.blame(run)
+    assert report.ranking == [] and report.note == "no faulty steps found"
+
+
+def test_blame_a_real_error_still_counts_next_to_recovered_ones() -> None:
+    run = _run([
+        _chat(0, "support", [USER], error=True, status=429),
+        _chat(1, "support", [USER], text="hi"),
+        _chat(2, "sim", [USER], error=True),  # a plain failure that never recovers
+    ], status="error")  # fmt: skip
+    assert [b.agent for b in ma.blame(run).ranking] == ["sim"]
+
+
+def test_blame_counts_a_failed_check_and_blames_the_entry_agent() -> None:
+    from crashlab.models import CheckResult
+
+    run = _run([
+        _chat(0, "support", [USER], error=True, status=429),
+        _chat(1, "support", [USER], text="refunded"),
+        _chat(2, "sim", [USER], error=True, status=429),
+        _chat(3, "sim", [USER], text="thanks"),  # the simulator acts last
+    ], checks=[CheckResult(name="grader", status="fail", message="refund was not allowed")])  # fmt: skip
+    report = ma.blame(run)
+    assert report.failed
+    (top,) = report.ranking
+    assert top.agent == "support" and top.first_fault == 1
+    assert "grader" in top.reason and "refund was not allowed" in top.reason

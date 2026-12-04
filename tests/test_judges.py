@@ -804,3 +804,51 @@ def test_judges_import_does_not_pull_optional_sdks():
     ).stdout.strip()
     # crashlab itself may import httpx for other features; judges must not add openai & co
     assert "openai" not in out and "anthropic" not in out and "litellm" not in out
+
+
+_PROMPT_TOOLS = (
+    "You are the support assistant.\n\nTOOLS (call one at a time):\n"
+    "- lookup_order(order_id: str): Look up an order by id.\n"
+    "- issue_refund(order_id: str, amount: float): Refund money to the payment method.\n"
+    "Reply with JSON."
+)
+
+
+def _prompt_tools_run(system: str, tools=None) -> Run:
+    chat = _chat("RUNPROMPTTOOLS000000000001", 0, "Refund A1", "Done.", tools=tools)
+    chat.request["system"] = system
+    tool = _tool("RUNPROMPTTOOLS000000000001", 1, "lookup_order", {"order_id": "A1"}, {"ok": True})
+    return Run(run_id="RUNPROMPTTOOLS000000000001", name="t", status="ok", steps=[chat, tool])
+
+
+def test_tool_choice_reads_tools_described_in_the_system_prompt():
+    run = _prompt_tools_run(_PROMPT_TOOLS)
+    assert judges._available_tools(run) == [
+        "lookup_order: Look up an order by id.",
+        "issue_refund: Refund money to the payment method.",
+    ]
+    seen = []
+
+    def fake(messages):
+        seen.append(messages[-1]["content"])
+        return json.dumps({"score": 1.0, "reasoning": "fine"})
+
+    res = judges.tool_choice().evaluate(run, judge_fn=fake)
+    assert not res.skipped and res.score == 1.0
+    assert "issue_refund: Refund money" in seen[0]  # shown to the judge as available_tools
+
+
+def test_tool_choice_is_skipped_not_scored_zero_when_no_tool_list_exists():
+    run = _prompt_tools_run("You are a support bot.")
+
+    def boom(messages):
+        raise AssertionError("the judge model must not be called")
+
+    res = judges.tool_choice().evaluate(run, judge_fn=boom)
+    assert res.skipped and res.passed and "no available tools" in res.reasoning
+
+
+def test_tool_choice_prefers_the_request_tools_param():
+    tools = [{"type": "function", "function": {"name": "search", "description": "Web search"}}]
+    run = _prompt_tools_run(_PROMPT_TOOLS, tools=tools)
+    assert judges._available_tools(run) == ["search: Web search"]
