@@ -161,6 +161,29 @@ MODEL_HINT = (
 )
 
 
+def stale_state_hint(src: Any) -> str:
+    """Why a strict replay whose every step matched can still end with another output:
+    the agent code computed it from state outside any recorded step."""
+    tools = [s for s in src.steps if s.operation == "execute_tool"]
+    if not tools:
+        return (
+            "hint: the recording has no tool steps, so any tool your agent calls runs again "
+            "on replay, against whatever state (database, files, APIs) it finds now. Wrap "
+            "tools in @crashlab.tool (side_effect=True for ones that change state): their "
+            "recorded results are then served and they never re-run."
+        )
+    last = tools[-1]
+    names = ", ".join(sorted({s.name for s in tools})[:6])
+    return (
+        f"hint: strict replay serves recorded results for the {len(tools)} @crashlab.tool "
+        f"step(s) ({names}; last: step {last.idx} {last.name}), so tools do not re-run. The "
+        "output differs because code outside any recorded step produced it, most likely by "
+        "reading state a tool changed (a database row, a file, an API) after the run. Read "
+        "that state inside a @crashlab.tool (use side_effect=True if it changes state), pin "
+        "it with crashlab.snapshot('name', value), or mock tools with crashlab.mock_tools()."
+    )
+
+
 def _both_chat(err: Any) -> bool:
     ops = [getattr(err, x, None) or {} for x in ("expected", "actual")]
     return all(isinstance(o, dict) and o.get("operation") == "chat" for o in ops)
@@ -184,6 +207,7 @@ class DivergenceError(Exception):
         actual: Any = None,
         fields: list[str] | None = None,
         diff: str = "",
+        hint: str = "",
         source_run_id: str | None = None,
         replay_run_id: str | None = None,
     ) -> None:
@@ -194,6 +218,7 @@ class DivergenceError(Exception):
         self.actual = actual
         self.fields = list(fields or [])
         self.diff = diff
+        self.hint = hint
         self.source_run_id = source_run_id
         self.replay_run_id = replay_run_id
         super().__init__(self._render())
@@ -209,6 +234,8 @@ class DivergenceError(Exception):
                 lines.append(hint)
         if self.kind == "step" and self.fields == ["name"] and _both_chat(self):
             lines.append(MODEL_HINT)
+        if self.hint:
+            lines.append(self.hint)
         return "\n".join(lines)
 
     def __str__(self) -> str:

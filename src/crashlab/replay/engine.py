@@ -37,7 +37,7 @@ from typing import Any, Literal
 from ..capture._util import REPLAY_MODULE_PREFIX
 from ..context import pending_replay, run_in_thread
 from ..models import ErrorInfo, Finding, Run, Step
-from ..patch import PatchError, PatchSet, as_patchset, preview_patches
+from ..patch import PatchError, PatchSet, as_patchset, preview_patches, scope_system_patches
 from ..store import Store
 from ..store.redact import get_redactor
 from .divergence import (
@@ -47,6 +47,7 @@ from .divergence import (
     ReplayNetworkError,
     SideEffectBlockedError,
     diff_values,
+    stale_state_hint,
 )
 
 PLACEHOLDER_KEY = "crashlab-replay-offline"
@@ -262,6 +263,7 @@ class Replayer:
                 actual=run.output,
                 fields=fields,
                 diff=diff,
+                hint=stale_state_hint(src),
             )
         return None
 
@@ -351,7 +353,9 @@ class Forker(Replayer):
     ) -> None:
         super().__init__(source, store_dir=store_dir)
         self.at_step = at_step
-        self.patches = patches
+        # anchored prompt edits on a multi-prompt run get a `when` (or a clear error)
+        self.patches = scope_system_patches(patches, source, fork_step=max(at_step, 0))
+        patches = self.patches
         self.tools = tools
         self.allow_live_side_effects = allow_live_side_effects
         self.edits_requests = patches.edits_requests

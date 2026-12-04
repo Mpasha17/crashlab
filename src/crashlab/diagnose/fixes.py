@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from ..models import Diagnosis, Fix, Run
-from ..patch import PatchError, PatchSet, as_patchset, preview_patches
+from ..patch import PatchError, PatchSet, as_patchset, preview_patches, scope_system_patches
 from .compact import compact
 from .diagnoser import DiagnoseError, Messages, _ask, cache_key, parse_json
 from .heuristics import candidates
@@ -326,7 +326,13 @@ def validate_fix(item: Any, run: Run, rank: int) -> tuple[Fix | None, str | None
         return None, f"{label}: {why}"
     at = _fork_step(patch, run)
     try:
-        preview = preview_patches(PatchSet(patches=[patch]), run, fork_step=at)
+        # several distinct system prompts (agent + simulator + judge): target the failing
+        # step's prompt (else the one the anchor is in) with a `when` filter
+        failing = run.diagnosis.failing_step if run.diagnosis is not None else None
+        scoped = scope_system_patches(PatchSet(patches=[patch]), run, failing_step=failing)
+        patch = scoped.patches[0]
+        label = patch.describe()
+        preview = preview_patches(scoped, run, fork_step=at)
     except PatchError as e:
         return None, f"{label}: does not apply to the recorded run: {e}"
     if not preview and patch.kind != "model_params":
