@@ -59,6 +59,7 @@ def instrument(
     *,
     agent: str | None = None,
     store: Any | None = None,
+    httpx: bool = False,
 ) -> InstrumentHandle:
     """Start recording clients constructed by provider SDKs (idempotent, nestable).
 
@@ -73,12 +74,19 @@ def instrument(
 
     The return value is a context manager: ``with crashlab.instrument():``
     restores on exit. Calling :func:`uninstrument` (or ``handle.close()``) does
-    the same. Nested calls use a per-provider reference count, so an inner
+    the same. ``httpx=True`` also records raw ``httpx`` clients constructed while active
+    (see :func:`crashlab.wrap_httpx`); it is opt-in because the OpenAI / Anthropic SDKs
+    use ``httpx`` internally. Nested calls use a per-provider reference count, so an inner
     block exiting does not unpatch an outer one.
     """
     if agent is not None and (not isinstance(agent, str) or not agent.strip()):
         raise ValueError("crashlab.instrument(): agent= must be a non-empty string")
     names = _normalize_providers(providers)
+    patched_httpx = False
+    if httpx:
+        from ..capture.httpx_client import patch_httpx
+
+        patched_httpx = patch_httpx(agent)
     with _lock:
         _sessions.append((names, agent))
         _install_hook()
@@ -86,7 +94,9 @@ def instrument(
             _refcount[name] += 1
             if _refcount[name] == 1:
                 _patch_provider(name)
-    return InstrumentHandle(names, agent=agent, store=store)
+    handle = InstrumentHandle(names, agent=agent, store=store)
+    handle._httpx = patched_httpx
+    return handle
 
 
 def uninstrument(providers: str | Iterable[str] | None = None) -> None:
@@ -131,6 +141,7 @@ class InstrumentHandle:
         self.agent = agent
         self.store = store
         self._closed = False
+        self._httpx = False
 
     def close(self) -> None:
         """Undo this ``instrument()`` call (idempotent)."""
@@ -138,6 +149,10 @@ class InstrumentHandle:
             return
         self._closed = True
         uninstrument(self.providers)
+        if self._httpx:
+            from ..capture.httpx_client import unpatch_httpx
+
+            unpatch_httpx()
 
     def __enter__(self) -> InstrumentHandle:
         return self

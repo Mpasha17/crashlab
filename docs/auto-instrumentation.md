@@ -108,6 +108,50 @@ with crashlab.instrument():
 Clients constructed *before* `instrument()` are not retroactively patched;
 `crashlab.wrap(client)` still works for those.
 
+## Raw HTTP clients (httpx/requests)
+
+Code that calls a provider's REST API directly, with no SDK, is invisible to
+`crashlab.wrap(openai_client)`. Wrap the `httpx` client instead:
+
+```python
+import httpx
+import crashlab
+
+client = crashlab.wrap_httpx(httpx.Client())          # or httpx.AsyncClient()
+
+@crashlab.agent(name="support-bot")
+def answer(question: str) -> str:
+    r = client.post(
+        "https://api.groq.com/openai/v1/chat/completions",
+        headers={"Authorization": f"Bearer {GROQ_KEY}"},
+        json={"model": "llama-3.1-8b-instant",
+              "messages": [{"role": "user", "content": question}]},
+    )
+    return r.json()["choices"][0]["message"]["content"]
+```
+
+`crashlab.wrap(client)` does the same for an `httpx` client, and
+`crashlab.instrument(httpx=True)` wraps every `httpx.Client` / `AsyncClient`
+constructed while it is active (opt-in, because the OpenAI and Anthropic SDKs use
+`httpx` internally; clients built by those SDKs are skipped).
+
+- **Recorded endpoints** (POST only; anything else passes through untouched):
+  OpenAI-compatible `/chat/completions` and `/responses` (OpenAI, Groq,
+  OpenRouter, vLLM, Ollama), Anthropic `/v1/messages`, and Gemini
+  `/models/<model>:generateContent` / `:streamGenerateContent`. Each call is a
+  normal `chat` step with tokens, cost, tool calls and checks.
+- **Streaming**: both `client.stream(...)` and `stream: true` bodies read with
+  `client.post(...)` are assembled from the SSE events. The step finishes when you
+  finish reading the body.
+- **Strict replay**: `crashlab.replay(...)` / `verify` / `fork` answer the same wrapped
+  client from the recording, with no network call. HTTP errors (a 429 from Groq)
+  replay as the same status code and body.
+- **Secrets**: only the JSON body is recorded. Authorization headers and URL query
+  strings such as Gemini's `?key=...` are never stored.
+- **`requests` / `aiohttp` / other languages**: not wrapped. Run `crashlab proxy`
+  (see [proxy.md](proxy.md)) and point the client's base URL at it; it records and
+  replays the same endpoints for any language or HTTP library.
+
 ## `crashlab.uninstrument()`
 
 ```python

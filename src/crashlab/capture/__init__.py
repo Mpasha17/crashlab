@@ -22,6 +22,8 @@ def wrap(client: Any, *, provider: str | None = None, agent: str | None = None) 
     - ``google.genai.Client`` (the ``google-genai`` SDK, not required):
       ``models.generate_content`` / ``generate_content_stream`` and ``chats.create``
       (``send_message`` / ``send_message_stream``), plus the async API on ``client.aio``.
+    - ``httpx.Client`` / ``httpx.AsyncClient`` (raw HTTP calls to OpenAI-compatible, Anthropic
+      or Gemini REST endpoints): same as :func:`crashlab.wrap_httpx`.
     - the ``litellm`` module: same as ``crashlab.integrations.litellm.patch()``.
 
     ``provider`` forces the adapter (``"openai"``, ``"anthropic"``, ``"litellm"``,
@@ -36,6 +38,11 @@ def wrap(client: Any, *, provider: str | None = None, agent: str | None = None) 
     """
     if agent is not None and (not isinstance(agent, str) or not agent.strip()):
         raise ValueError("crashlab.wrap(): agent= must be a non-empty string")
+    if _module_root(client) == "httpx" or type(client).__module__.startswith("httpx"):
+        from .httpx_client import is_httpx_client, wrap_httpx
+
+        if is_httpx_client(client):
+            return wrap_httpx(client, agent=agent)
     if getattr(client, "__crashlab_wrapped__", False):
         if agent is not None and getattr(client, "_crashlab_agent", None) != agent:
             # re-label: wrap the original client again under the new name
@@ -76,4 +83,11 @@ def wrap(client: Any, *, provider: str | None = None, agent: str | None = None) 
     )
 
 
-__all__ = ["agent", "child_env", "clear_fakes", "fake_tool", "record", "tool", "wrap"]
+def wrap_httpx(client: Any, *, agent: str | None = None) -> Any:
+    """Record LLM calls made through a raw ``httpx`` client (in place)."""
+    from .httpx_client import wrap_httpx as _wrap
+
+    return _wrap(client, agent=agent)
+
+
+__all__ = ["agent", "child_env", "clear_fakes", "fake_tool", "record", "tool", "wrap", "wrap_httpx"]

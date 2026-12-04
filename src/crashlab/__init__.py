@@ -48,7 +48,7 @@ from . import (
 )
 from ._version import __version__
 from .anomaly import Anomaly, detect_anomalies
-from .capture import agent, child_env, clear_fakes, fake_tool, record, tool, wrap
+from .capture import agent, child_env, clear_fakes, fake_tool, record, tool, wrap, wrap_httpx
 from .checks import ChecksConfig, CircuitBreakerError
 from .compare import RunDiff, diff
 from .context import (
@@ -225,4 +225,5 @@ __all__ = [
     "uninstrument",
     "what_if",
     "wrap",
+    "wrap_httpx",
 ]

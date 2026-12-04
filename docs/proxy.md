@@ -80,3 +80,10 @@ runs are finalized on close.
 `ProxyConfig.allow_remote` must stay false unless you intentionally bind a
 non-localhost address. `fault` can inject a delay or an HTTP error (an int
 status, a name like `"empty"`, or a dict with `status` / `delay_ms`).
+
+## Python without an SDK
+
+For Python code that posts to the provider with `httpx`, you don't need the proxy:
+`crashlab.wrap_httpx(client)` records and replays in-process (see
+[Raw HTTP clients](auto-instrumentation.md#raw-http-clients-httpxrequests)). Use the proxy for
+other languages and HTTP libraries.
