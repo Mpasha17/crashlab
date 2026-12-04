@@ -110,6 +110,12 @@ _FINDING_RULES: dict[str, tuple[TaxonomyLabel | None, int]] = {
     "memory.self_contradiction": (TaxonomyLabel.TASK_SPEC_VIOLATION, 5),
     "memory.stale_tool_result": (TaxonomyLabel.TOOL_ERROR_MISHANDLED, 5),
     "memory.unbounded_growth": (None, 8),
+    # multi-agent: work lost or looped between agents
+    "multiagent.ping_pong": (TaxonomyLabel.STEP_REPETITION, 3),
+    "multiagent.dropped_handoff": (TaxonomyLabel.TASK_SPEC_VIOLATION, 5),
+    "multiagent.context_lost": (TaxonomyLabel.TASK_SPEC_VIOLATION, 5),
+    "multiagent.runaway_agent": (None, 8),
+    "multiagent.orphan_agent": (None, 9),
 }
 
 

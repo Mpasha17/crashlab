@@ -1384,6 +1384,10 @@ def build(cfg: ChecksConfig) -> list[Detector]:
         from ..contracts import build_detectors as contract_detectors
 
         out.extend(contract_detectors(cfg.contracts))
+    if cfg.multiagent.enabled:
+        from ..multiagent import build_detectors as build_multiagent
+
+        out.extend(build_multiagent(cfg.multiagent))
     return out
 
 
@@ -1411,4 +1415,9 @@ KINDS = (
     "contracts.result_drift",
     "contracts.unknown_tool",
     "contracts.latency_regression",
+    "multiagent.ping_pong",
+    "multiagent.dropped_handoff",
+    "multiagent.context_lost",
+    "multiagent.runaway_agent",
+    "multiagent.orphan_agent",
 )

@@ -591,6 +591,8 @@ async def _await(aw: Any) -> Any:
 @overload
 def agent(fn: F, /) -> F: ...
 @overload
+def agent(name: str, /, *, message: Any = None) -> Any: ...
+@overload
 def agent(
     *,
     name: str | None = None,
@@ -610,6 +612,7 @@ def agent(
     ignore_args: tuple[str, ...] = (),
     checks: Any = None,
     env: list[str] | tuple[str, ...] | None = None,
+    message: Any = None,
 ) -> Any:
     """Mark an agent entry function: each top-level call becomes one recorded run.
 
@@ -621,7 +624,15 @@ def agent(
 
     A call made while another run is active is recorded as an ``invoke_agent`` step of
     the outer run instead of a separate run.
+
+    ``crashlab.agent("name")`` (a string) is a sub-agent label instead: a context manager
+    and decorator that attributes the steps inside to that agent and records a delegation
+    (see :class:`crashlab.multiagent.AgentSpan`).
     """
+    if isinstance(fn, str):
+        from ..multiagent import AgentSpan
+
+        return AgentSpan(fn, message=message)
 
     def decorate(f: Callable[..., Any]) -> Callable[..., Any]:
         agent_name = name or f.__name__
