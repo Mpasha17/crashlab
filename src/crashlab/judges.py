@@ -214,7 +214,64 @@ def _system_prompt(run: Run) -> str:
     return ""
 
 
+_TOOL_SIG = re.compile(
+    r"^\s*(?:[-*\u2022]|\d+[.)])?\s*`?(?P<name>[A-Za-z_][\w.-]*)`?\s*\((?P<args>[^)\n]*)\)"
+    r"\s*(?:[:\u2014\u2013-]+\s*(?P<desc>.*))?$"
+)
+_TOOL_BULLET = re.compile(
+    r"^\s*(?:[-*\u2022]|\d+[.)])\s*`?(?P<name>[A-Za-z_][\w.-]*)`?\s*[:\u2014\u2013-]+\s*(?P<desc>.+)$"
+)
+
+
+def _tools_from_prompt(prompt: str, called: set[str]) -> list[str]:
+    """Tool names (and descriptions) an agent lists in its system prompt instead of the
+    request's ``tools`` parameter: ``- name(arg: type): description`` lines, or bullets
+    ``- name: description`` whose name is snake_case or a tool the run called."""
+    out: dict[str, str] = {}
+    for line in prompt.splitlines():
+        m = _TOOL_SIG.match(line) or _TOOL_BULLET.match(line)
+        if m is None:
+            continue
+        name = m.group("name")
+        bullet = bool(re.match(r"\s*(?:[-*\u2022]|\d+[.)])\s", line))
+        if name not in called and "_" not in name and not (bullet and m.re is _TOOL_SIG):
+            continue  # "TOOLS (call one at a time):" is a heading, not a tool
+        desc = (m.group("desc") or "").strip()
+        out.setdefault(name, desc)
+    return [f"{n}: {_clip(d, 200)}" if d else n for n, d in out.items()]
+
+
+def _prompt_tools(run: Run) -> list[str]:
+    called = {t.name for t in run.tool_calls()}
+    best: tuple[int, int] = (0, 0)
+    chosen: list[str] = []
+    seen: set[str] = set()
+    for step in run.chat_steps():
+        req = step.request or {}
+        prompts = [req["system"]] if isinstance(req.get("system"), str) else []
+        for msg in req.get("messages") or []:
+            if isinstance(msg, dict) and msg.get("role") in ("system", "developer"):
+                prompts.append(_text_of(msg.get("content")))
+        for prompt in prompts:
+            if not prompt.strip() or prompt in seen:
+                continue
+            seen.add(prompt)
+            found = _tools_from_prompt(prompt, called)
+            names = {f.split(":", 1)[0] for f in found}
+            score = (len(names & called), len(found))
+            if found and score > best:
+                best, chosen = score, found
+    return chosen
+
+
 def _available_tools(run: Run) -> list[str]:
+    """The tools offered to the model: the request's ``tools``, else those its system prompt
+    lists (agents that describe tools in text)."""
+    declared = _declared_tools(run)
+    return declared or _prompt_tools(run)
+
+
+def _declared_tools(run: Run) -> list[str]:
     for step in run.chat_steps():
         out = []
         for tool in (step.request or {}).get("tools") or []:
@@ -427,6 +484,11 @@ class Judge:
                 return "the run has no tool calls or results"
             if req == "answer" and not _answer(run).strip():
                 return "the run has no answer"
+            if req == "available_tools" and not _available_tools(run):
+                return (
+                    "the run lists no available tools (neither the request's tools nor its "
+                    "system prompt), so tool choice cannot be judged"
+                )
         return None
 
     def evaluate(
@@ -652,7 +714,7 @@ def tool_choice(threshold: float = 0.7) -> Judge:
         ),
         threshold=threshold,
         sections=("question", "available_tools", "tool_calls", "answer"),
-        requires=("tool_calls",),
+        requires=("tool_calls", "available_tools"),
     )
 
 

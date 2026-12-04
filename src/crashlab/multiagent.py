@@ -290,6 +290,37 @@ def _tokens(step: Step) -> tuple[int, int, int] | None:
     return inp, out, total if total is not None else inp + out
 
 
+_TRANSIENT_STATUS = frozenset({408, 409, 425, 429, 500, 502, 503, 504, 529})
+_TRANSIENT_NAME = ("timeout", "ratelimit", "rate_limit", "connectionerror", "apiconnection",
+                   "overloaded", "serviceunavailable", "internalserver")  # fmt: skip
+
+
+def _is_transient_error(step: Step) -> bool:
+    e = step.error
+    if e is None:
+        return False
+    code = e.status_code
+    if isinstance(code, int) and not isinstance(code, bool):
+        return code in _TRANSIENT_STATUS
+    name = (e.type or "").lower()
+    if any(k in name for k in _TRANSIENT_NAME):
+        return True
+    return bool(re.search(r"\b(?:429|rate.?limit|timed? ?out)\b", e.message or "", re.I))
+
+
+def recovered_errors(run: Run) -> set[int]:
+    """Step indexes of failed LLM calls (429 / 5xx / timeout) that a later call of the same
+    agent then succeeded after: a retried attempt, not a fault of the agent nor real work."""
+    chats = [s for s in sorted(run.steps, key=lambda s: s.idx) if s.operation == "chat"]
+    out: set[int] = set()
+    for i, s in enumerate(chats):
+        if _is_transient_error(s) and any(
+            c.error is None and c.agent == s.agent for c in chats[i + 1 :]
+        ):
+            out.add(s.idx)
+    return out
+
+
 def build_graph(run: Run) -> AgentGraph:
     """The agent graph of ``run``: nodes per ``gen_ai.agent.name``, edges from handoffs
     (inferred from the recording, plus declared ``crashlab.handoff.*`` steps and
@@ -714,6 +745,11 @@ def _runaway(graph: AgentGraph, run: Run, cfg: Any) -> list[AgentFinding]:
         if graph.entry in graph.nodes and graph.nodes[graph.entry] in agents and not subs:
             subs = []
     out: list[AgentFinding] = []
+    skip = recovered_errors(run)  # retried 429 / 5xx / timeouts are not steps of work
+
+    def work(n: AgentNode) -> list[int]:
+        return [i for i in n.steps if i not in skip]
+
     for n in subs:
         parents = {e.from_agent for e in graph.incoming(n.name)}
         sibs = [m for m in subs if m is not n and (not parents or not parents.isdisjoint(
@@ -723,9 +759,10 @@ def _runaway(graph: AgentGraph, run: Run, cfg: Any) -> list[AgentFinding]:
         if not sibs:
             continue
         reasons: list[str] = []
-        med_steps = median(len(m.steps) for m in sibs)
-        if len(n.steps) >= min_steps and len(n.steps) >= factor * max(med_steps, 1):
-            reasons.append(f"{len(n.steps)} steps vs a median of {med_steps:g} for its siblings")
+        n_steps = work(n)
+        med_steps = median(len(work(m)) for m in sibs)
+        if len(n_steps) >= min_steps and len(n_steps) >= factor * max(med_steps, 1):
+            reasons.append(f"{len(n_steps)} steps vs a median of {med_steps:g} for its siblings")
         costs = [m.cost_usd for m in sibs if m.cost_usd is not None]
         if n.cost_usd is not None and costs:
             med_cost = median(costs)
@@ -734,8 +771,8 @@ def _runaway(graph: AgentGraph, run: Run, cfg: Any) -> list[AgentFinding]:
         if not reasons:
             continue
         out.append(AgentFinding(
-            Finding(kind="multiagent.runaway_agent", severity="warn", step=n.steps[0],
-                    steps=n.steps[:20], message=f"agent {n.name} ran away: " + "; ".join(reasons),
+            Finding(kind="multiagent.runaway_agent", severity="warn", step=n_steps[0],
+                    steps=n_steps[:20], message=f"agent {n.name} ran away: " + "; ".join(reasons),
                     key=n.name),
             n.name, None))  # fmt: skip
     return out
@@ -882,8 +919,9 @@ def blame(run: Run, graph: AgentGraph | None = None, cfg: Any = None) -> BlameRe
         if agent not in store or idx < store[agent][0]:
             store[agent] = (idx, why)
 
+    recovered = recovered_errors(run)  # retried 429 / 5xx / timeouts are not faults
     for s in steps:
-        if s.error is None or s.agent is None:
+        if s.error is None or s.agent is None or s.idx in recovered:
             continue
         why = (
             f"step {s.idx} ({s.operation} {s.name}): {s.error.type}: {_short(s.error.message, 100)}"
@@ -907,6 +945,22 @@ def blame(run: Run, graph: AgentGraph | None = None, cfg: Any = None) -> BlameRe
             f"step {a.blame_step} [{a.finding.kind}]: {_short(a.finding.message, 100)}",
             faults,
         )
+    # a failed outcome oracle (@crashlab.check) judges the run's final result: it points at the
+    # agent that produced it (the last chat / tool step that is not a retried failure)
+    bad_checks = [c for c in run.checks if c.status != "pass"]
+    if bad_checks:
+        live = [s for s in steps if s.agent and s.operation != "invoke_agent"
+                and s.idx not in recovered]  # fmt: skip
+        # the entry agent owns the run's result; fall back to whoever acted last
+        final = next(
+            (s for s in reversed(live) if s.agent == graph.entry), live[-1] if live else None
+        )
+        if final is not None:
+            c = bad_checks[0]
+            extra = f" (+{len(bad_checks) - 1} more)" if len(bad_checks) > 1 else ""
+            add(final.agent, final.idx,
+                f"step {final.idx} [check {c.name}: {c.status}]: "
+                f"{_short(c.message or 'failed', 100)}{extra}", faults)  # fmt: skip
     if not faults:
         note = ("the run failed but no step, finding or handoff points at an agent"
                 if failed else "no faulty steps found")  # fmt: skip

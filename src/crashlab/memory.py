@@ -513,6 +513,35 @@ def _corpus(h: History) -> str:
     return " ".join(parts).lower()
 
 
+def _machine_sourced(h: History, views: list[ChatView]) -> list[tuple[int, bool, str]]:
+    """Text the agent got from tools (results) or sent to tools (call arguments), with the
+    step index it appeared at and whether that is inclusive of a request at that same index."""
+    out: list[tuple[int, bool, str]] = []
+    for s in h.steps:
+        if s.operation == "execute_tool":
+            out.append((s.idx, False, " ".join((as_text(s.args), as_text(s.result))).lower()))
+    first: set[str] = set()
+    for v in views:
+        for m in v.msgs:
+            if m.role == "tool" and m.fp not in first:
+                first.add(m.fp)
+                out.append((v.idx, True, m.text.lower()))
+    return out
+
+
+def _from_tools(g: _Given, sourced: list[tuple[int, bool, str]]) -> bool:
+    """The value reached the agent from a tool (a lookup result, its own call) before the
+    request that carries it: it is not something the user "already gave"."""
+    val = g.fact.value.lower()
+    squash = re.sub(r"\W", "", val) if g.fact.kind in ("id", "phone") else ""
+    for idx, inclusive, text in sourced:
+        if idx > g.view.idx or (idx == g.view.idx and not inclusive):
+            continue
+        if val in text or (squash and squash in re.sub(r"\W", "", text)):
+            return True
+    return False
+
+
 class ForgottenFact(_MemoryDetector):
     kind = "memory.forgotten_fact"
 
@@ -522,6 +551,11 @@ class ForgottenFact(_MemoryDetector):
         corpus = squashed = None
         for _agent, views in _by_agent(_views(h)).items():
             given = _given_facts(views, skip)
+            if given:
+                sourced = _machine_sourced(h, views)
+                # facts a tool returned (or the agent sent to a tool) before the request that
+                # carries them are not user-stated: asking the user for them is not forgetting
+                given = [g for g in given if not _from_tools(g, sourced)]
             if not given:
                 continue
             for v in views:

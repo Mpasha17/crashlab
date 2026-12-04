@@ -708,3 +708,42 @@ def test_cli_memory_judge(monkeypatch):
     res = runner.invoke(app, ["memory", "last", "--judge", "--json"])
     data = json.loads(res.output)
     assert res.exit_code == 1 and all(v["confirmed"] for v in data["judge"])
+
+
+def test_fact_that_came_from_a_tool_result_is_not_a_forgotten_user_fact():
+    """The agent keeps its scratchpad in one user message: the email inside the lookup result
+    was never stated by the user, so asking the user for it is policy, not forgetting."""
+    pad0 = "CUSTOMER: I want a refund for order NW-10001."
+    pad1 = pad0 + ' RESULT: {"order_id": "NW-10001", "email": "aarav@example.com"}'
+    steps = [
+        _chat(0, [("user", pad0)], "Looking it up."),
+        _tool(1, "lookup_order", {"order_id": "NW-10001"},
+              {"order_id": "NW-10001", "email": "aarav@example.com"}),
+        _chat(2, [("user", pad1)], "Please confirm the email address on the order."),
+    ]  # fmt: skip
+    assert [f.key for f in _findings(steps, "memory.forgotten_fact")] == []
+
+
+def test_fact_the_user_typed_after_a_tool_result_is_still_checked():
+    pad0 = "CUSTOMER: I want a refund for order NW-10001."
+    steps = [
+        _chat(0, [("user", pad0)], "Looking it up."),
+        _tool(1, "lookup_order", {"order_id": "NW-10001"}, {"email": "aarav@example.com"}),
+        _chat(2, [("user", pad0 + " CUSTOMER: my email is aarav@example.com")], "Thanks."),
+        _chat(3, [("user", pad0 + " CUSTOMER: my email is aarav@example.com. Well?")],
+              "What is your email address?"),
+    ]  # fmt: skip
+    # the lookup result carried the email first: nothing the user "already told" the agent
+    assert [f.key for f in _findings(steps, "memory.forgotten_fact")] == []
+
+
+def test_user_fact_is_still_flagged_when_no_tool_returned_it():
+    steps = [
+        _chat(0, [("user", "My email is priya@example.com, order A1234.")], "Looking."),
+        _tool(1, "lookup_order", {"order_id": "A1234"}, {"status": "shipped"}),
+        _chat(2, [("user", "My email is priya@example.com, order A1234."), ("assistant", "Looking."),
+                  ("user", "Well?")], "What is your email address?"),
+    ]  # fmt: skip
+    assert "ask:email:email:priya@example.com" in {
+        f.key for f in _findings(steps, "memory.forgotten_fact")
+    }
