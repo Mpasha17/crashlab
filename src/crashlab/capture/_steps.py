@@ -179,6 +179,8 @@ class PendingStep:
         attrs = dict(src.attributes)
         attrs.update(self.attributes)  # this call's request attributes (server, tool call id)
         attrs["crashlab.replay.source_step"] = src.idx
+        # a time-travel edit / stand-in serves a synthetic step: record it as "patched"
+        source = attrs.pop("crashlab.replay.serve_as", None) or source
         self.attributes = attrs
         return self._emit(src.response, src.raw_response, src.error, None, source)
 

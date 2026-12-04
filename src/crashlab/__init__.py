@@ -43,6 +43,7 @@ from . import (
     prompts,
     rag,
     suite,
+    timetravel,
 )
 from ._version import __version__
 from .anomaly import Anomaly, detect_anomalies
@@ -101,7 +102,6 @@ from .replay import (
     ReplayError,
     ReplayNetworkError,
     SideEffectBlockedError,
-    fork,
     replay,
 )
 from .rubrics import Rubric, RubricCriterion, RubricScore, score_run, score_runs
@@ -109,6 +109,7 @@ from .simulate import Scenario, ScenarioTurn, SimulationResult, simulate
 from .store import RunNotFoundError, Store, load
 from .store import redact as redaction
 from .stress import stress_run
+from .timetravel import fork, what_if  # fork: replay.fork + step edits / stand-ins
 from .verify import VerifyError, check, run_checks, verify
 
 __all__ = [
@@ -215,7 +216,9 @@ __all__ = [
     "simulate",
     "stress_run",
     "suite",
+    "timetravel",
     "tool",
     "uninstrument",
+    "what_if",
     "wrap",
 ]
