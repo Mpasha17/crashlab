@@ -80,6 +80,27 @@
 - Five new `multiagent.*` checks (config under `[tool.crashlab.checks.multiagent]`): `ping_pong` (handoff loops), `dropped_handoff`, `context_lost` (sender's ids, emails, dates or amounts missing from the receiver's input), `runaway_agent` (steps or cost far above siblings), `orphan_agent`.
 - `crashlab.agent("name")` is now also a context manager / decorator that labels a sub-agent and records the delegation. Python: `crashlab.multiagent.build_graph / analyze / blame`.
 
+### Cost optimizer (see `docs/optimize.md`)
+
+- `crashlab optimize`: ranked savings recommendations from recorded runs, with estimated USD per run and per 1k runs and latency saved: repeated calls and prompt-cache candidates, oversized history and unused tool schemas, cheaper models for simple calls, parallelizable tools, retry storms, wasted failed calls, and `max_tokens` far above real output.
+- `--write-patch` saves model swaps and `max_tokens` caps as a patch for `crashlab verify`, `repair` and `fork --patch`. Python: `crashlab.optimize.optimize()` / `scan_optimize()`.
+
+### Live dashboard (see `docs/top.md`)
+
+- `crashlab top`: a live htop-style terminal dashboard (Rich Live, no new dependencies): in-progress runs with steps, cost, tokens, elapsed and last step; fleet runs/min, pass rate, cost/hr, p50/p95 latency; top failing agents, latest findings, anomaly and guard-violation counts.
+- `--once` prints one frame and `--json` dumps the snapshot for CI and scripts; Python: `crashlab.top.snapshot()` / `render()`. See docs/top.md.
+
+### MCP server for coding agents (see `docs/mcp-server.md`)
+
+- `crashlab mcp-server`: crashlab as a Model Context Protocol server (zero-dependency, stdio, read-only by default) so Cursor, Claude Code and Codex can debug agent failures themselves. Tools: list_runs, show_run, get_step, diagnose_run, check_run, diff_runs, triage, search_runs, fleet_stats, anomalies, suggest_fix; `--allow-exec` adds verify_patch and replay_run.
+- Resources `crashlab://runs/{id}` and `.../steps/{n}`. Output is redacted with the bundle secret detectors and size-capped.
+- `crashlab mcp-server --print-config cursor|claude|codex` prints the snippet to paste. Docs: `docs/mcp-server.md`.
+
+### Tool-call hallucination checks (see `docs/context-and-tools.md`)
+
+- New `toolcall.fabricated_id` check: tool-call arguments (UUIDs, URLs, order and numeric ids) that appear nowhere in the conversation or earlier tool results. New `toolcall.ignored_result`: a final answer that claims success, or says nothing, after a tool failed. Unknown tools, invalid arguments and malformed JSON stay with `bad_tool_args`, now tested across OpenAI chat, Responses and Anthropic steps.
+- Calls answered by `crashlab.mock_tools` now go through `crashlab.guard()` policy checks (allow/deny lists, argument validation, tool-call limits, loop breaker), so tests with mocks enforce production rules.
+
 ## 0.0.6 (pre-alpha) - 2026-11-20
 
 Sixth public cut; matches `main` at release. `pip install crashlab`.

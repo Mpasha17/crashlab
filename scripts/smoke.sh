@@ -144,4 +144,8 @@ step 0 "Time travel" -- fork --help
 step 0 "flag drift" -- contracts --help
 step 0 "who handed work to whom" -- agents --help
 step 0 "introduced the error" -- blame --help
+step 0 "waste money and time" -- optimize --help
+step 0 "Live terminal dashboard of agent runs" -- top --help
+step 0 "Model Context Protocol" -- mcp-server --help
+step 0 "mcpServers" -- mcp-server --print-config cursor
 echo "SMOKE OK: $n crashlab commands"

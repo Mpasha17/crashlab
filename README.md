@@ -244,7 +244,7 @@ Evidence: [live scoreboard](https://github.com/Mpasha17/crashlab/blob/main/docs/
   `stats`, `timeline`, `ui`, `eval`, `sweep`, `bisect`, `score`, `baseline`, `rules`,
   `doctor`, `init`, `profile`, `context`, `audit-tools`, `dataset`, `fuzz`, `simulate`,
   `proxy`, `bundle`, `unbundle`, `audit-secrets`, `redact-run`, `tag`, `rm`, `prune`,
-  `judge`, `guard-report`, `repair`, `prompts`, `memory`, `state`, `anomalies`, `sarif`, `contracts`, `agents`, `blame` (`crashlab --help`); in Python, `crashlab.load("last")`. `scripts/smoke.sh` runs every
+  `judge`, `guard-report`, `repair`, `prompts`, `memory`, `state`, `anomalies`, `sarif`, `contracts`, `agents`, `blame`, `optimize`, `top`, `mcp-server` (`crashlab --help`); in Python, `crashlab.load("last")`. `scripts/smoke.sh` runs every
   command end to end offline against a fake model server, in CI.
 
 - **Auto-instrumentation:** `crashlab.instrument()` / `uninstrument()` patches OpenAI,
@@ -659,6 +659,9 @@ Samples are small and the intervals are wide; details, all CIs and caveats in
 | SARIF and GitHub annotations | [docs/sarif.md](https://github.com/Mpasha17/crashlab/blob/main/docs/sarif.md) |
 | Time-travel debugging | [docs/time-travel.md](https://github.com/Mpasha17/crashlab/blob/main/docs/time-travel.md) |
 | Tool contracts and mocks | [docs/tool-contracts.md](https://github.com/Mpasha17/crashlab/blob/main/docs/tool-contracts.md) |
+| Cost optimizer | [docs/optimize.md](https://github.com/Mpasha17/crashlab/blob/main/docs/optimize.md) |
+| Live dashboard (crashlab top) | [docs/top.md](https://github.com/Mpasha17/crashlab/blob/main/docs/top.md) |
+| MCP server for coding agents | [docs/mcp-server.md](https://github.com/Mpasha17/crashlab/blob/main/docs/mcp-server.md) |
 | Importing traces | [docs/importing-traces.md](https://github.com/Mpasha17/crashlab/blob/main/docs/importing-traces.md) |
 | Framework integrations | [docs/integrations.md](https://github.com/Mpasha17/crashlab/blob/main/docs/integrations.md) |
 | Case studies | [docs/case-studies/](https://github.com/Mpasha17/crashlab/blob/main/docs/case-studies/README.md) |
