@@ -1712,9 +1712,14 @@ def _fork_patch(source: Run, ref: str) -> Any:
 
 @app.command("fork")
 def fork_cmd(
-    run_ref: str = typer.Argument("last", help="Run id, unique id prefix, or 'last'."),
-    at: int = typer.Option(
-        ...,
+    run_ref: str = typer.Argument(
+        "last", help="Run id, unique id prefix, or 'last' (or: tree RUN, diff CHILD)."
+    ),
+    sub_ref: str | None = typer.Argument(
+        None, metavar="[RUN]", help="With tree / diff: the run (default: last)."
+    ),
+    at: int | None = typer.Option(
+        None,
         "--at",
         help="Fork step N: steps < N replay from the cassette, LLM calls from N go "
         "live with the patch applied.",
@@ -1798,16 +1803,53 @@ def fork_cmd(
     save_patch: str | None = typer.Option(
         None, "--save-patch", metavar="FILE", help="Write the combined patch as JSON."
     ),
+    set_response: list[str] | None = typer.Option(  # noqa: B008
+        None,
+        "--set-response",
+        metavar="TEXT",
+        help="Time travel: the LLM reply at step N is TEXT. Repeat for a what-if batch.",
+    ),
+    set_tool_result: list[str] | None = typer.Option(  # noqa: B008
+        None,
+        "--set-tool-result",
+        metavar="JSON",
+        help="Time travel: the tool result at step N is JSON. Repeat for a what-if batch.",
+    ),
+    stand_in: str | None = typer.Option(
+        None,
+        "--stand-in",
+        metavar="parent|MODULE:FN",
+        help="Answer LLM calls after step N with the parent's replies or a function "
+        "instead of going live.",
+    ),
+    live: bool = typer.Option(
+        False, "--live", help="Go live after step N (the default unless --stand-in)."
+    ),
+    json_out: bool = typer.Option(False, "--json", help="Print the result as JSON."),
 ) -> None:
     """Fork a run at step N with a patch and continue it live ("what if?").
 
     Steps before N are served from the cassette exactly; from N on the agent's LLM calls
     go live with the patch applied (keys come from the environment as usual). The fork is
     stored as a new run; compare it with [bold]crashlab diff PARENT FORK[/].
+
+    Time travel: [bold]--set-response[/] / [bold]--set-tool-result[/] edit step N itself
+    (repeat for a what-if batch), [bold]--stand-in parent[/] keeps the rest offline;
+    [bold]crashlab fork tree RUN[/] shows the fork lineage and [bold]crashlab fork diff
+    CHILD[/] compares a fork with its parent.
     """
+    from . import cli_fork
     from . import patch as P
     from .replay import DivergenceError, ReplayError, fork
 
+    if run_ref in ("tree", "diff"):
+        cli_fork.subcommand(run_ref, sub_ref or "last", json_out=json_out)
+        return
+    if sub_ref is not None:
+        raise typer.BadParameter(f"unexpected extra argument {sub_ref!r}")
+    if at is None:
+        raise typer.BadParameter("Missing option '--at'", param_hint="'--at'")
+    time_travel = bool(set_response or set_tool_result or stand_in or json_out or live)
     console = _console()
     store = Store()
     source = _resolve(store, run_ref)
@@ -1837,6 +1879,22 @@ def fork_cmd(
     except (P.PatchError, ValueError, OSError) as err:
         console.print(f"[red]bad patch:[/] {_e(err)}")
         raise typer.Exit(code=2) from err
+    if time_travel:
+        cli_fork.time_travel(
+            source,
+            at=at,
+            patches=patches,
+            responses=set_response or [],
+            tool_results=set_tool_result or [],
+            stand_in=stand_in,
+            live=live,
+            json_out=json_out,
+            dry_run=dry_run,
+            tools=tools,
+            allow_live_side_effects=allow_live_side_effects,
+            store=store,
+        )
+        return
     if save_patch:
         Path(save_patch).write_text(patches.to_json(indent=2) + "\n", encoding="utf-8")
         console.print(f"patch written to {_e(save_patch)}")
@@ -2501,6 +2559,7 @@ from . import cli_bundle as _cli_bundle  # noqa: E402,F401  registers bundle / u
 from . import cli_chaos as _cli_chaos  # noqa: E402,F401  registers stress
 from . import cli_debug as _cli_debug  # noqa: E402,F401  registers search / cluster / watch
 from . import cli_eval as _cli_eval  # noqa: E402,F401  registers eval / sweep
+from . import cli_fork as _cli_fork  # noqa: E402,F401  fork tree / fork diff / time travel
 from . import cli_fuzz as _cli_fuzz  # noqa: E402,F401  registers dataset / fuzz
 from . import cli_guard as _cli_guard  # noqa: E402,F401  registers guard-report
 from . import cli_judges as _cli_judges  # noqa: E402,F401  registers judge
