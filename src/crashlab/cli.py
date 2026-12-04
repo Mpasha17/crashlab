@@ -2515,7 +2515,7 @@ _HELP_PANELS = (
         ),
     ),  # fmt: skip
     ("Store", ("tag", "rm", "prune", "audit-secrets", "redact-run")),
-    ("Ops", ("doctor", "init", "profile")),
+    ("Ops", ("doctor", "init", "profile", "mcp-server")),
     (
         "Diagnose and fix",
         (
@@ -2608,6 +2608,7 @@ from . import cli_fork as _cli_fork  # noqa: E402,F401  fork tree / fork diff / 
 from . import cli_fuzz as _cli_fuzz  # noqa: E402,F401  registers dataset / fuzz
 from . import cli_guard as _cli_guard  # noqa: E402,F401  registers guard-report
 from . import cli_judges as _cli_judges  # noqa: E402,F401  registers judge
+from . import cli_mcp_server as _cli_mcp_server  # noqa: E402,F401  registers mcp-server
 from . import cli_memory as _cli_memory  # noqa: E402,F401  registers memory / state
 from . import cli_multiagent as _cli_multiagent  # noqa: E402,F401  registers agents / blame
 from . import cli_obs as _cli_obs  # noqa: E402,F401  registers stats / timeline / ui
