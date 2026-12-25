@@ -276,7 +276,7 @@ describe("redaction", () => {
     const run = load("last", dir);
     const txt = fs.readFileSync(path.join(dir, "runs", run.run_id, "cassette.jsonl"), "utf8");
     expect(txt).not.toContain("sk-abcdefghijklmnopqrstuvwxyz1234");
-    expect(txt).not.toContain("" + "gsk_" + "abcdefghijklmnopqrstuvwxyz");
+    expect(txt).not.toContain("gsk_" + "abcdefghijklmnopqrstuvwxyz");
     expect(txt).toContain("[REDACTED]");
   });
 });
