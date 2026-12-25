@@ -140,6 +140,7 @@ step 0 "state snapshots" -- state --help
 # Nov 27 wave 3: anomalies, SARIF, time travel, tool contracts, multi-agent
 step 0 "unusually expensive, slow, large" -- anomalies --help
 step 0 "SARIF 2.1.0 log of findings" -- sarif --help
+step 0 "CI run as Markdown" -- ci-summary --help
 step 0 "Time travel" -- fork --help
 step 0 "flag drift" -- contracts --help
 step 0 "who handed work to whom" -- agents --help

@@ -11,6 +11,10 @@
 ### OpenAI Agents SDK adapter
 - Added `crashlab.integrations.wrap_openai_agent`, `wrap_openai_runner`, `instrument_openai_agents` and `openai_agents_processor` (`OpenAIAgentsAdapter`): record OpenAI Agents SDK runs (LLM generations with model, usage and tool calls; function-tool calls with results; handoffs attributed to agent names; guardrail trips and errors as failing steps) without double-recording calls already captured by `crashlab.wrap`, `crashlab.instrument` or `@crashlab.tool`. See `docs/integrations.md`.
 
+### GitHub Action
+- Added a composite GitHub Action (`action.yml`, `uses: Mpasha17/crashlab@main`) that installs crashlab and replays exported regression tests (`pytest --crashlab`) or grades cassettes (`crashlab eval`) offline on pull requests; it writes a Markdown job summary, can upload SARIF to code scanning, and posts or updates one sticky pull-request comment (skipped when the token cannot comment, e.g. forks). See `docs/github-action.md`.
+- Added `crashlab ci-summary` (`--junit`, `--eval-markdown`, `--log`, `--mode`, `--exit-code`, `-o`): one Markdown report for CI summaries and PR comments.
+
 ## 0.0.8 (pre-alpha) - 2026-12-04
 
 ### Fixes from the SOPGuard trial
