@@ -159,8 +159,13 @@ def test_compute_stats_counts_cost_tools_and_filters(crashlab_dir):
     # since after everything
     future = compute_stats(store, since=datetime.now(timezone.utc) + timedelta(days=1))
     assert future.n == 0
-    month = compute_stats(store, since="30d")
+    # the fleet is dated T0 (2026-11-10), so size the relative window from T0 instead of
+    # assuming "30d" still reaches it (it stopped doing so on 2026-12-10)
+    age_days = (datetime.now(timezone.utc) - T0).days
+    month = compute_stats(store, since=f"{age_days + 2}d")
     assert month.n == 4
+    stale = compute_stats(store, since=f"{max(age_days - 2, 0)}d")
+    assert stale.n == 0  # a window that ends before T0 keeps none of them
     # a date before T0 (2026-11-10) is still all of them; a date after the last run is none
     after = compute_stats(store, since="2026-12-01")
     assert after.n == 0
