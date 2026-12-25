@@ -1,0 +1,42 @@
+name: JS SDK
+
+on:
+  push:
+    branches: [main]
+    paths: ["js/**", ".github/workflows/js.yml"]
+  pull_request:
+    paths: ["js/**", ".github/workflows/js.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ["18", "20", "22"]
+    defaults:
+      run:
+        working-directory: js
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+          cache-dependency-path: js/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: npx vitest run
+      - name: Tests with the Python sqlite3 index writer (Node 18/20 path)
+        run: CRASHLAB_JS_SQLITE=python npx vitest run
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Cross-language check (record in JS, read with the Python CLI)
+        run: |
+          python -m pip install ../.
+          CRASHLAB_PY=crashlab CRASHLAB_PYTHON=python npm run cross-language

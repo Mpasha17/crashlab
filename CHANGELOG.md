@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### TypeScript SDK (first cut)
+- New `js/` package `crashlab` for Node 18+ (ESM + CommonJS, types included, no runtime dependencies): `record(name, fn)`, `wrap(client)` for the `openai` client (chat completions, Responses) and the Anthropic SDK (messages), streaming included, `tool(fn, {name})`, and strict `replay(runRef, fn)` that serves recorded results with no network. Runs are written in the Python on-disk format (same normalization, request hashes and redaction), so `crashlab ls`, `show` and `diagnose` read them. See `docs/typescript.md`. Not published to npm.
+
 ## 0.0.8 (pre-alpha) - 2026-12-04
 
 ### Fixes from the SOPGuard trial

@@ -222,3 +222,8 @@ __marimo__/
 # crashlab local run store and dev venv
 .crashlab/
 .venv/
+
+# JS SDK
+js/node_modules/
+js/dist/
+node_modules/

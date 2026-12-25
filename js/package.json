@@ -1,0 +1,57 @@
+{
+  "name": "crashlab",
+  "version": "0.0.8",
+  "description": "Record, replay and inspect AI agent runs from Node.js, in the same on-disk format as the Python crashlab CLI.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.cjs.json && node scripts/fix-cjs.mjs",
+    "test": "npm run build && vitest run",
+    "cross-language": "node scripts/cross-language.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Mpasha17/crashlab.git",
+    "directory": "js"
+  },
+  "keywords": [
+    "ai",
+    "agents",
+    "llm",
+    "record",
+    "replay",
+    "debugging",
+    "openai",
+    "anthropic"
+  ],
+  "devDependencies": {
+    "@types/node": "^18.19.130",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.7"
+  }
+}
