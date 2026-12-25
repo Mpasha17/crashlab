@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Local web viewer
+- `crashlab view [RUN] [--port N] [--host 127.0.0.1] [--no-open]`: a local, read-only web viewer (stdlib server, one self-contained page, no CDN) listing runs like `crashlab ls --json`, with a step timeline (inputs/outputs, tokens, cost, errors), findings, checks and diagnosis, guard interventions, and a diff between two runs. `crashlab view --export out.html RUN [--with OTHER]` writes a static single-file HTML report. See `docs/viewer.md`.
+
 ## 0.0.8 (pre-alpha) - 2026-12-04
 
 ### Fixes from the SOPGuard trial

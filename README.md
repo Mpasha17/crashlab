@@ -308,7 +308,7 @@ error instead of recursing. Under `crashlab check` this also covers threads, thr
 process pools it uses; `multiprocessing.Process`/`Pool` with spawn, other subprocesses and
 custom queues are not covered.
 
-`crashlab ui` is a localhost-only trace explorer (not a hosted service). Streamed calls replay as a synthetic stream rebuilt from the recorded
+`crashlab ui` is a localhost-only trace explorer (not a hosted service). `crashlab view [RUN]` opens a local, read-only web viewer with the step timeline, findings and diagnosis, guard interventions and a diff between two runs; `crashlab view --export report.html RUN` writes it as a static single-file report ([docs/viewer.md](https://github.com/Mpasha17/crashlab/blob/main/docs/viewer.md)). Streamed calls replay as a synthetic stream rebuilt from the recorded
 final response, cut at the recorded chunk boundaries (OpenAI-style chat, Anthropic and
 Responses streams), so per-chunk consumers see the same pieces.
 Also not intercepted yet: OpenAI `with_streaming_response.create` (raw HTTP body; crashlab
@@ -637,6 +637,7 @@ Samples are small and the intervals are wide; details, all CIs and caveats in
 | Fault injection | [docs/fault-injection.md](https://github.com/Mpasha17/crashlab/blob/main/docs/fault-injection.md) |
 | CI and evals | [docs/ci-and-evals.md](https://github.com/Mpasha17/crashlab/blob/main/docs/ci-and-evals.md) |
 | Compatibility | [docs/compatibility.md](https://github.com/Mpasha17/crashlab/blob/main/docs/compatibility.md) |
+| Local web viewer (`crashlab view`) | [docs/viewer.md](https://github.com/Mpasha17/crashlab/blob/main/docs/viewer.md) |
 | Observability, stats, UI, baselines | [docs/observability.md](https://github.com/Mpasha17/crashlab/blob/main/docs/observability.md) |
 | Google GenAI | [docs/genai.md](https://github.com/Mpasha17/crashlab/blob/main/docs/genai.md) |
 | Declarative policy rules | [docs/rules.md](https://github.com/Mpasha17/crashlab/blob/main/docs/rules.md) |

@@ -2525,6 +2525,7 @@ _HELP_PANELS = (
             "optimize",
             "timeline",
             "ui",
+            "view",
         ),
     ),  # fmt: skip
     ("Store", ("tag", "rm", "prune", "audit-secrets", "redact-run")),
@@ -2636,6 +2637,7 @@ from . import cli_sarif as _cli_sarif  # noqa: E402,F401  registers sarif
 from . import cli_sim as _cli_sim  # noqa: E402,F401  registers simulate
 from . import cli_store as _cli_store  # noqa: E402,F401  registers tag / rm / prune
 from . import cli_top as _cli_top  # noqa: E402,F401  registers top
+from . import cli_view as _cli_view  # noqa: E402,F401  registers view
 
 _tidy_help(app)
 _tidy_help(_cli_baseline.baseline_app)
