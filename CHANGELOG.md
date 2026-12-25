@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### GitHub Action
+- Added a composite GitHub Action (`action.yml`, `uses: Mpasha17/crashlab@main`) that installs crashlab and replays exported regression tests (`pytest --crashlab`) or grades cassettes (`crashlab eval`) offline on pull requests; it writes a Markdown job summary, can upload SARIF to code scanning, and posts or updates one sticky pull-request comment (skipped when the token cannot comment, e.g. forks). See `docs/github-action.md`.
+- Added `crashlab ci-summary` (`--junit`, `--eval-markdown`, `--log`, `--mode`, `--exit-code`, `-o`): one Markdown report for CI summaries and PR comments.
+
 ## 0.0.8 (pre-alpha) - 2026-12-04
 
 ### Fixes from the SOPGuard trial

@@ -1,0 +1,68 @@
+name: action self-test
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - action.yml
+      - scripts/action_*.sh
+      - src/crashlab/cli_ci_summary.py
+      - examples/refund_bot/**
+      - .github/workflows/action-selftest.yml
+  pull_request:
+    paths:
+      - action.yml
+      - scripts/action_*.sh
+      - src/crashlab/cli_ci_summary.py
+      - examples/refund_bot/**
+      - .github/workflows/action-selftest.yml
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  exported-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Replay exported refund-bot regression tests
+        id: crashlab
+        uses: ./
+        with:
+          version: checkout
+          path: examples/refund_bot/tests
+      - name: Check outputs
+        env:
+          MODE: ${{ steps.crashlab.outputs.mode }}
+          RESULT: ${{ steps.crashlab.outputs.result }}
+          SUMMARY: ${{ steps.crashlab.outputs.summary-file }}
+        run: |
+          test "$MODE" = pytest
+          test "$RESULT" = passed
+          grep -q "2 passed" "$SUMMARY"
+
+  eval-report-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Grade demo cassettes without failing the job
+        id: crashlab
+        uses: ./
+        with:
+          version: checkout
+          mode: eval
+          path: examples/refund_bot/demo
+          sarif: "false"
+          fail-on-regression: "false"
+      - name: Check outputs
+        env:
+          MODE: ${{ steps.crashlab.outputs.mode }}
+          RESULT: ${{ steps.crashlab.outputs.result }}
+          CODE: ${{ steps.crashlab.outputs.exit-code }}
+        run: |
+          test "$MODE" = eval
+          test "$RESULT" = failed
+          test "$CODE" = 1

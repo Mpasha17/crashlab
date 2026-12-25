@@ -1,0 +1,135 @@
+name: crashlab
+description: >-
+  Replay recorded crashlab failure cassettes and run crashlab checks offline
+  (strict replay, no network, no API keys). Writes a Markdown job summary, can
+  upload SARIF to code scanning and post one sticky pull-request comment.
+author: Mahaboob Pasha
+branding:
+  icon: check-circle
+  color: blue
+
+inputs:
+  version:
+    description: >-
+      crashlab version to install from PyPI: "latest" (default), or a pin such as
+      "0.0.8". "checkout" installs the crashlab source this action was loaded from
+      (for crashlab itself); "local" installs the checked-out repository (".").
+    default: latest
+  python-version:
+    description: Python version for actions/setup-python.
+    default: "3.12"
+  mode:
+    description: >-
+      "auto" (default): pytest when the path holds exported crashlab tests
+      (test_*.py), otherwise eval. "pytest": run "pytest --crashlab PATH" (replays
+      exported regression tests). "eval": run "crashlab eval PATH" (grades cassettes
+      or, with no path, the store). "command": run the shell command in "command".
+    default: auto
+  path:
+    description: >-
+      Tests, cassettes, directories or globs to check. Default: tests/crashlab when it
+      exists, otherwise the store (eval) or the pytest defaults.
+    default: ""
+  command:
+    description: Shell command to run when mode is "command".
+    default: ""
+  args:
+    description: Extra arguments appended to the pytest or eval command (shell-split).
+    default: ""
+  checks:
+    description: Eval mode only. Python file with @crashlab.check oracles (--checks).
+    default: ""
+  replay:
+    description: >-
+      Eval mode only. "true" replays each cassette offline before grading it. Replay
+      needs the agent code, so run it from the directory the runs were recorded in.
+    default: "false"
+  working-directory:
+    description: Directory to run the check in (replay entry points are relative to it).
+    default: "."
+  fail-on-regression:
+    description: '"true" (default) fails the step when the check fails. "false" only reports.'
+    default: "true"
+  sarif:
+    description: >-
+      "true" writes crashlab.sarif (eval mode) and uploads it with
+      github/codeql-action/upload-sarif. Needs "security-events: write".
+    default: "false"
+  github-annotations:
+    description: Eval mode only. Print GitHub annotations for failures and findings.
+    default: "true"
+  comment:
+    description: >-
+      "true" (default) posts or updates one sticky pull-request comment with the
+      Markdown summary. Only on pull_request events; skipped with a notice when the
+      token cannot comment (for example pull requests from forks).
+    default: "true"
+  github-token:
+    description: Token used for the pull-request comment. Needs pull-requests write permission.
+    default: ${{ github.token }}
+
+outputs:
+  exit-code:
+    description: Exit code of the crashlab check.
+    value: ${{ steps.run.outputs.exit-code }}
+  result:
+    description: '"passed" or "failed".'
+    value: ${{ steps.run.outputs.result }}
+  mode:
+    description: The mode that ran (pytest, eval or command).
+    value: ${{ steps.run.outputs.mode }}
+  summary-file:
+    description: Path of the Markdown summary.
+    value: ${{ steps.run.outputs.summary-file }}
+  sarif-file:
+    description: Path of the SARIF file, when one was written.
+    value: ${{ steps.run.outputs.sarif-file }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install crashlab
+      shell: bash
+      env:
+        CRASHLAB_ACTION_VERSION: ${{ inputs.version }}
+        CRASHLAB_ACTION_PATH: ${{ github.action_path }}
+      run: bash "$CRASHLAB_ACTION_PATH/scripts/action_install.sh"
+
+    - name: Run crashlab checks
+      id: run
+      shell: bash
+      env:
+        CRASHLAB_ACTION_PATH: ${{ github.action_path }}
+        INPUT_MODE: ${{ inputs.mode }}
+        INPUT_PATH: ${{ inputs.path }}
+        INPUT_COMMAND: ${{ inputs.command }}
+        INPUT_ARGS: ${{ inputs.args }}
+        INPUT_CHECKS: ${{ inputs.checks }}
+        INPUT_REPLAY: ${{ inputs.replay }}
+        INPUT_WORKING_DIRECTORY: ${{ inputs.working-directory }}
+        INPUT_FAIL_ON_REGRESSION: ${{ inputs.fail-on-regression }}
+        INPUT_SARIF: ${{ inputs.sarif }}
+        INPUT_ANNOTATIONS: ${{ inputs.github-annotations }}
+      run: bash "$CRASHLAB_ACTION_PATH/scripts/action_run.sh"
+
+    - name: Upload SARIF
+      if: ${{ inputs.sarif == 'true' && steps.run.outputs.sarif-file != '' }}
+      uses: github/codeql-action/upload-sarif@v3
+      continue-on-error: true
+      with:
+        sarif_file: ${{ steps.run.outputs.sarif-file }}
+
+    - name: Comment on the pull request
+      if: ${{ inputs.comment == 'true' && github.event_name == 'pull_request' }}
+      shell: bash
+      continue-on-error: true
+      env:
+        CRASHLAB_ACTION_PATH: ${{ github.action_path }}
+        GH_TOKEN: ${{ inputs.github-token }}
+        SUMMARY_FILE: ${{ steps.run.outputs.summary-file }}
+      run: bash "$CRASHLAB_ACTION_PATH/scripts/action_comment.sh"
