@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### TypeScript SDK
+- Checked `wrap()` against the real `openai` (7.82.1) and `@anthropic-ai/sdk` (1.25.0) clients with a local fake server. Now also records the SDK helper streams `chat.completions.stream()`, `responses.stream()` and `messages.stream()` (including `finalChatCompletion()` / `finalResponse()` / `finalMessage()` / `finalText()`), and strict replay returns helper-like streams.
+- Errors from the `openai` client are recorded with their class name (for example `RateLimitError`) instead of `Error`, and replayed errors keep that class name in `constructor.name`.
+- Replayed OpenAI Response objects include `output_text`, like the real client.
+
 ## 0.0.9 (pre-alpha) - 2026-12-25
 
 ### TypeScript SDK (first cut)

@@ -49,8 +49,10 @@
     "anthropic"
   ],
   "devDependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
     "@types/node": "^20.19.0",
     "esbuild": "^0.28.2",
+    "openai": "^7.82.1",
     "typescript": "^5.9.3",
     "vitest": "^3.2.7"
   }

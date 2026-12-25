@@ -24,7 +24,10 @@ export function errorInfo(exc: any, isToolError = false): ErrorInfo {
     body = toJsonable(body);
     if (JSON.stringify(body).length > 4000) body = JSON.stringify(body).slice(0, 4000);
   } else body = null;
-  const name = exc instanceof Error ? exc.name || exc.constructor?.name : typeof exc;
+  let name = exc instanceof Error ? exc.name || exc.constructor?.name : typeof exc;
+  // The openai npm client leaves `name` as "Error" on its API errors; use the class name instead.
+  const ctor = exc?.constructor?.name;
+  if (exc instanceof Error && (!name || name === "Error") && typeof ctor === "string" && ctor && ctor !== "Error") name = ctor;
   const message = exc instanceof Error ? exc.message : String(exc);
   const stack = exc instanceof Error && exc.stack ? String(exc.stack).slice(-8000) : null;
   return {

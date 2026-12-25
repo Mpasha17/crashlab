@@ -84,8 +84,11 @@ function responseAttributes(norm: any): Record<string, any> {
 }
 
 function recordedError(src: StepDict): Error {
-  const e: any = new Error(src.error?.message ?? "recorded error");
-  e.name = src.error?.type || "Error";
+  const type = src.error?.type || "Error";
+  // Give the replayed error the recorded class name, so `e.constructor.name` matches the live SDK error.
+  const RecordedError = { [type]: class extends Error {} }[type] as ErrorConstructor;
+  const e: any = new RecordedError(src.error?.message ?? "recorded error");
+  e.name = type;
   if (src.error?.status_code != null) e.status = src.error.status_code;
   if (src.error?.body != null) e.error = src.error.body;
   e.crashlabRecorded = true;
@@ -102,7 +105,7 @@ function serveReplay(p: PendingStep, src: StepDict, adapter: Adapter, stream: bo
     return replayStream(chunks, err);
   }
   if (err) throw err;
-  return toJsonable(src.raw_response ?? {});
+  return withOutputText(adapter, toJsonable(src.raw_response ?? {}));
 }
 
 function wrapCreate(target: any, fn: Function, adapter: Adapter, opts: WrapOptions): Function {
@@ -159,6 +162,149 @@ function wrapCreate(target: any, fn: Function, adapter: Adapter, opts: WrapOptio
   };
 }
 
+/** The real openai client adds a convenience `output_text` to Response objects; match it on replay. */
+function withOutputText(adapter: Adapter, resp: any): any {
+  if (adapter.api !== "openai.responses" || !resp || typeof resp !== "object" || typeof resp.output_text === "string") return resp;
+  if (!Array.isArray(resp.output)) return resp;
+  let text = "";
+  for (const item of resp.output) {
+    if (item?.type !== "message") continue;
+    for (const part of item.content || []) if (part?.type === "output_text" && typeof part.text === "string") text += part.text;
+  }
+  return { ...resp, output_text: text };
+}
+
+const FINAL_METHODS: Record<string, string> = {
+  "chat.completions.stream": "finalChatCompletion",
+  "responses.stream": "finalResponse",
+  "messages.stream": "finalMessage",
+};
+
+/** Text of an assembled response, for `finalText()` on replayed helper streams. */
+function finalTextOf(api: Api, raw: any): string {
+  if (!raw) return "";
+  if (api === "openai.chat.completions") {
+    const c = raw.choices?.[0]?.message?.content;
+    return typeof c === "string" ? c : "";
+  }
+  if (api === "openai.responses") return withOutputText({ api } as Adapter, raw).output_text ?? "";
+  return (raw.content || []).filter((b: any) => b?.type === "text").map((b: any) => b.text ?? "").join("");
+}
+
+/**
+ * The SDK helper streams (`chat.completions.stream()`, `responses.stream()`, `messages.stream()`)
+ * are returned synchronously and expose `finalChatCompletion()` / `finalResponse()` /
+ * `finalMessage()` / `finalText()`. Replay returns a stream with the same surface.
+ */
+function replayHelper(p: PendingStep, src: StepDict, adapter: Adapter, key: string): any {
+  finishFrom(p, src);
+  const err = src.error ? recordedError(src) : null;
+  const stored = src.attributes?.["crashlab.js.stream.chunks"];
+  const chunks: any[] = Array.isArray(stored) ? stored : synthesizeChunks(adapter.api, src.raw_response);
+  if (err && !chunks.length) throw err;
+  const stream = replayStream(chunks, err);
+  const final = async () => {
+    if (err) throw err;
+    return withOutputText(adapter, toJsonable(src.raw_response ?? {}));
+  };
+  stream[FINAL_METHODS[key]] = final;
+  stream.finalText = async () => {
+    if (err) throw err;
+    return finalTextOf(adapter.api, src.raw_response);
+  };
+  stream.finalContent = stream.finalText;
+  stream.done = async () => stream;
+  stream.done.catch?.(() => {});
+  stream.on = () => stream;
+  stream.off = () => stream;
+  stream.once = () => stream;
+  stream.emitted = async () => undefined;
+  return stream;
+}
+
+function wrapHelper(target: any, fn: Function, adapter: Adapter, opts: WrapOptions, key: string): Function {
+  return function (this: any, body: any = {}, ...rest: any[]) {
+    const ctx = current();
+    if (!ctx) return fn.call(target, body, ...rest);
+    const kwargs: Record<string, any> = body && typeof body === "object" ? { ...body, stream: true } : { stream: true };
+    const normalized = adapter.normalizeRequest(kwargs);
+    const model = normalized.params?.model;
+    const p = beginStep("chat", typeof model === "string" ? model : "unknown-model", normalized, {
+      attributes: requestAttributes(adapter, normalized, true, opts.agent),
+      rawRequest: toJsonable(kwargs),
+    })!;
+    const src = replaySource(p);
+    if (src) return replayHelper(p, src, adapter, key);
+
+    let runner: any;
+    try {
+      runner = fn.call(target, body, ...rest);
+    } catch (e) {
+      failStep(p, e);
+      throw e;
+    }
+    const asm = newAssembler(adapter.api);
+    let finished = false;
+    let finalRaw: any = undefined;
+    const finish = (error: any, complete: boolean) => {
+      if (finished) return;
+      finished = true;
+      const raw = asm.items.length ? asm.result() : finalRaw !== undefined ? toJsonable(finalRaw) : asm.result();
+      let norm: any = null;
+      let rawNorm: any = null;
+      if (raw) [norm, rawNorm] = adapter.normalizeResponse(raw);
+      const attrs = norm ? responseAttributes(norm) : {};
+      attrs["crashlab.stream.chunks"] = asm.chunks;
+      attrs["crashlab.stream.complete"] = Boolean(complete && !error);
+      attrs["crashlab.js.stream.chunks"] = toJsonable(asm.items);
+      attrs["crashlab.js.stream.helper"] = key;
+      if (error) failStep(p, error, { response: norm, rawResponse: rawNorm, attributes: attrs });
+      else finishStep(p, norm, { rawResponse: rawNorm, attributes: attrs });
+    };
+    const recorded = recordingStream(runner, asm, (a, error, complete) => {
+      void a;
+      // iteration ended; if the caller never iterated, the final* hook below finishes the step
+      if (asm.items.length || error) finish(error, complete);
+    });
+    const finalName = FINAL_METHODS[key];
+    return new Proxy(recorded, {
+      get(t, prop) {
+        const v = Reflect.get(runner, prop, runner);
+        if (typeof prop === "string" && typeof v === "function" && (prop === finalName || prop === "finalText" || prop === "finalContent")) {
+          return (...a: any[]) =>
+            Promise.resolve()
+              .then(() => v.apply(runner, a))
+              .then(
+                async (res: any) => {
+                  if (prop === finalName) {
+                    if (finalRaw === undefined) finalRaw = res;
+                  } else if (finalRaw === undefined && typeof runner[finalName] === "function") {
+                    // finalText()/finalContent() resolve to a string; fetch the assembled message instead
+                    try {
+                      finalRaw = await Promise.resolve(runner[finalName]());
+                    } catch {
+                      /* keep whatever the chunks assembled */
+                    }
+                  }
+                  // give the event listeners a tick to deliver the last chunks
+                  return new Promise((r) => setTimeout(r, 0)).then(() => {
+                    finish(null, true);
+                    return res;
+                  });
+                },
+                (e: any) => {
+                  finish(e, false);
+                  throw e;
+                },
+              );
+        }
+        if (prop === Symbol.asyncIterator || prop === Symbol.iterator) return Reflect.get(t, prop, t);
+        return typeof v === "function" ? v.bind(runner) : v;
+      },
+    });
+  };
+}
+
 const proxyCache = new WeakMap<object, any>();
 
 function wrapResource(obj: any, path: string[], opts: WrapOptions, adapterFor: (path: string[]) => Adapter | null): any {
@@ -172,6 +318,10 @@ function wrapResource(obj: any, path: string[], opts: WrapOptions, adapterFor: (
       if (typeof v === "function" && (key === "chat.completions.create" || key === "responses.create" || key === "messages.create")) {
         const adapter = adapterFor(here)!;
         return wrapCreate(target, v, adapter, opts);
+      }
+      if (typeof v === "function" && key in FINAL_METHODS) {
+        const adapter = key.startsWith("messages") ? ANTHROPIC : key.startsWith("responses") ? RESPONSES : CHAT;
+        return wrapHelper(target, v, adapter, opts, key);
       }
       if (v && typeof v === "object" && ["chat", "chat.completions", "responses", "messages"].includes(key)) {
         return wrapResource(v, here, opts, adapterFor);
