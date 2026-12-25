@@ -63,6 +63,16 @@ _model_depth: contextvars.ContextVar[int] = contextvars.ContextVar(
     "crashlab_oai_model_depth", default=0
 )
 
+# id(tool) / id(handoff) -> (object, agent name). Agents that share one model object
+# share its wrapper, so the calling agent is recognised from the tools and handoffs the
+# SDK passes to each model call (the same objects as on the agent).
+_owners: dict[int, tuple[Any, str]] = {}
+
+
+def _is_divergence(exc: BaseException) -> bool:
+    """A strict-replay mismatch must reach the caller, not be swallowed or recorded."""
+    return any(c.__name__ == "DivergenceError" for c in type(exc).__mro__)
+
 
 def model_call_active() -> bool:
     """True while a model wrapped by :func:`wrap_openai_agent` is answering."""
@@ -304,6 +314,8 @@ def _record_chat(
         attributes=attrs,
         hash_input={"model": model, "messages": rest, "system": system},
     )
+    if step is not None:
+        step.replay_source()  # strict replay: must match the recording
     if step is None:
         return
     if error is not None:
@@ -326,6 +338,8 @@ def _safe_chat(**kwargs: Any) -> None:
     try:
         _record_chat(**kwargs)
     except Exception as exc:  # recording must never break the agent
+        if _is_divergence(exc):
+            raise
         _warn("OpenAI Agents model wrapper", exc)
 
 
@@ -353,6 +367,8 @@ def _safe_tool(
             attributes=attrs,
             hash_input={"tool": name, "args": args},
         )
+        if step is not None:
+            step.replay_source()  # strict replay: must match the recording
         if step is None:
             return
         if error is not None:
@@ -360,6 +376,8 @@ def _safe_tool(
             return
         step.finish({"result": to_jsonable(result)})
     except Exception as exc:
+        if _is_divergence(exc):
+            raise
         _warn("OpenAI Agents tool wrapper", exc)
 
 
@@ -376,17 +394,40 @@ def _bind(args: tuple[Any, ...], kwargs: dict[str, Any]) -> dict[str, Any]:
     return bound
 
 
+def _remember_owner(obj: Any, agent: str | None) -> None:
+    if agent and obj is not None:
+        if len(_owners) > 4096:
+            _owners.clear()
+        _owners[id(obj)] = (obj, agent)
+
+
+def _calling_agent(tools: Any, handoffs: Any) -> str | None:
+    """Agent that owns the tools / handoffs of a model call, if exactly one is known."""
+    names: set[str] = set()
+    for obj in [*(tools or []), *(handoffs or [])]:
+        hit = _owners.get(id(obj))
+        if hit is not None and hit[0] is obj:
+            names.add(hit[1])
+    return names.pop() if len(names) == 1 else None
+
+
+def _call_lists(args: tuple[Any, ...], kwargs: dict[str, Any]) -> tuple[Any, Any]:
+    tools = kwargs.get("tools", args[3] if len(args) > 3 else None)
+    handoffs = kwargs.get("handoffs", args[5] if len(args) > 5 else None)
+    return tools, handoffs
+
+
 def _wrap_model(model: Any, agent_name: str | None, agent: Any = None) -> None:
     if model is None or isinstance(model, str) or getattr(model, _MODEL_MARK, False):
         return
     name = _model_name(model, agent)
 
-    def chat_kwargs(call: dict[str, Any]) -> dict[str, Any]:
+    def chat_kwargs(call: dict[str, Any], who: str | None = None) -> dict[str, Any]:
         return {
             "model": name,
             "messages": input_messages(call.get("system_instructions"), call.get("input")),
             "params": _settings_params(call.get("model_settings")),
-            "agent": agent_name,
+            "agent": who or agent_name,
         }
 
     orig_get = getattr(model, "get_response", None)
@@ -398,20 +439,23 @@ def _wrap_model(model: Any, agent_name: str | None, agent: Any = None) -> None:
             if ctx is None:
                 return await orig_get(*args, **kwargs)
             call = _bind(args, kwargs)
+            who = _calling_agent(*_call_lists(args, kwargs))
             last_idx = _last_idx(ctx)
             token = _model_depth.set(_model_depth.get() + 1)
             try:
                 try:
                     response = await orig_get(*args, **kwargs)
                 except Exception as exc:
+                    if _is_divergence(exc):
+                        raise
                     if not _other_recorded(ctx, last_idx, "chat"):
-                        _safe_chat(**chat_kwargs(call), error=exc)
+                        _safe_chat(**chat_kwargs(call, who), error=exc)
                     raise
             finally:
                 _model_depth.reset(token)
             if not _other_recorded(ctx, last_idx, "chat"):
                 _safe_chat(
-                    **chat_kwargs(call),
+                    **chat_kwargs(call, who),
                     output=getattr(response, "output", None),
                     usage=getattr(response, "usage", None),
                 )
@@ -431,6 +475,7 @@ def _wrap_model(model: Any, agent_name: str | None, agent: Any = None) -> None:
                     yield event
                 return
             call = _bind(args, kwargs)
+            who = _calling_agent(*_call_lists(args, kwargs))
             last_idx = _last_idx(ctx)
             final: Any = None
             items: list[Any] = []
@@ -445,13 +490,15 @@ def _wrap_model(model: Any, agent_name: str | None, agent: Any = None) -> None:
                             items.append(getattr(event, "item", None))
                         yield event
                 except Exception as exc:
+                    if _is_divergence(exc):
+                        raise
                     if not _other_recorded(ctx, last_idx, "chat"):
-                        _safe_chat(**chat_kwargs(call), error=exc)
+                        _safe_chat(**chat_kwargs(call, who), error=exc)
                     raise
                 if not _other_recorded(ctx, last_idx, "chat"):
                     output = getattr(final, "output", None) if final is not None else items
                     usage = getattr(final, "usage", None) if final is not None else None
-                    _safe_chat(**chat_kwargs(call), output=output, usage=usage)
+                    _safe_chat(**chat_kwargs(call, who), output=output, usage=usage)
             finally:
                 _model_depth.reset(token)
 
@@ -498,6 +545,8 @@ def _wrap_tool(tool: Any, agent_name: str | None) -> None:
         try:
             result = await orig(ctx_arg, args_json, *rest, **kwargs)
         except Exception as exc:
+            if _is_divergence(exc):
+                raise
             if not _other_recorded(ctx, last_idx, "execute_tool", name):
                 _safe_tool(name, args_json, error=exc, agent=agent_name)
             raise
@@ -556,8 +605,10 @@ def wrap_openai_agent(agent: Any, *, name: str | None = None, _seen: set[int] | 
         _wrap_model(model, label, agent)
     for tool in getattr(agent, "tools", None) or []:
         if not getattr(tool, "_is_agent_tool", False):
+            _remember_owner(tool, label)
             _wrap_tool(tool, label)
     for h in getattr(agent, "handoffs", None) or []:
+        _remember_owner(h, label)
         if _is_agent(h):
             wrap_openai_agent(h, _seen=seen)
         else:
@@ -643,6 +694,8 @@ class OpenAIAgentsAdapter(OpenAIAgentsTracingProcessor):
                 with self._lock:
                     self._wrapped_model_spans.add(self._span_key(span))
         except Exception as exc:
+            if _is_divergence(exc):
+                raise
             _warn("OpenAI Agents adapter on_span_start", exc)
 
     def _on_span_end(self, span: Any) -> None:
@@ -663,6 +716,8 @@ class OpenAIAgentsAdapter(OpenAIAgentsTracingProcessor):
                 if self.record_guardrails:
                     self._record_guardrail(span, data, pending)
             except Exception as exc:
+                if _is_divergence(exc):
+                    raise
                 _warn("OpenAI Agents adapter guardrail", exc)
             return
         super()._on_span_end(span)
@@ -687,6 +742,8 @@ class OpenAIAgentsAdapter(OpenAIAgentsTracingProcessor):
         if scoped:
             attrs["gen_ai.agent.name"] = scoped
         step = begin_step("custom", label, request, attributes=attrs, hash_input=request)
+        if step is not None:
+            step.replay_source()  # strict replay: must match the recording
         if pending is not None:
             self._stamp(step, pending["started_at"], pending["t0"])
         if step is None:

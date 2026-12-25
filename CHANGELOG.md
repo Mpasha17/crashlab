@@ -7,6 +7,9 @@
 - Errors from the `openai` client are recorded with their class name (for example `RateLimitError`) instead of `Error`, and replayed errors keep that class name in `constructor.name`.
 - Replayed OpenAI Response objects include `output_text`, like the real client.
 
+### OpenAI Agents SDK adapter
+- Checked the adapter against the real `openai-agents` package (0.30.0) with a fake model. Fixes: when agents share one model object, chat steps after a handoff were attributed to the first agent if the SDK's tracing was off; strict replay (`crashlab replay`) of a run recorded by the adapter reported the recorded chat and tool steps as never reached, and a replay mismatch could be swallowed as an adapter warning.
+
 ## 0.0.9 (pre-alpha) - 2026-12-25
 
 ### TypeScript SDK (first cut)

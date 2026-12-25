@@ -43,6 +43,8 @@ _API_CREW = "crewai"
 
 
 def _warn(prefix: str, exc: BaseException) -> None:
+    if any(c.__name__ == "DivergenceError" for c in type(exc).__mro__):
+        raise exc  # a strict-replay mismatch must reach the caller
     warnings.warn(
         f"crashlab: {prefix} failed: {type(exc).__name__}: {exc}",
         RuntimeWarning,
@@ -512,6 +514,8 @@ class OpenAIAgentsTracingProcessor:
             },
             hash_input={"agent": name, "request": request},
         )
+        if step is not None:
+            step.replay_source()  # strict replay: must match the recording
         self._stamp(step, started_at, t0)
         if step is None:
             return
@@ -567,6 +571,8 @@ class OpenAIAgentsTracingProcessor:
             attributes=attrs,
             hash_input={"model": model, "messages": rest, "system": system},
         )
+        if step is not None:
+            step.replay_source()  # strict replay: must match the recording
         self._stamp(step, started_at, t0)
         if step is None:
             return
@@ -619,6 +625,8 @@ class OpenAIAgentsTracingProcessor:
             attributes=attrs,
             hash_input={"tool": name, "args": args},
         )
+        if step is not None:
+            step.replay_source()  # strict replay: must match the recording
         self._stamp(step, started_at, t0)
         if step is None:
             return
@@ -660,6 +668,8 @@ class OpenAIAgentsTracingProcessor:
             attributes=attrs,
             hash_input=request,
         )
+        if step is not None:
+            step.replay_source()  # strict replay: must match the recording
         self._stamp(step, started_at, t0)
         if step is None:
             return

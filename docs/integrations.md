@@ -173,7 +173,8 @@ generations and tool calls that `wrap_openai_agent` recorded.
 generation is recorded from the tracing span, which only holds input and output when
 the SDK's model puts them there (OpenAI chat completions / Responses models do). The
 adapter records runs; for offline `crashlab.replay` of provider calls, wrap the OpenAI
-client as well.
+client as well. Checked locally against `openai-agents` 0.30.0 with a fake model
+(canned responses, a function tool, a handoff and a tripped input guardrail; no network).
 
 ## PydanticAI
 
