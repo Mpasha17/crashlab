@@ -74,6 +74,8 @@ does not fail the job.
 | `comment` | `true` | post or update one sticky pull-request comment |
 | `github-token` | `github.token` | token for the comment; needs `pull-requests: write` |
 
+The action installs crashlab together with the `openai` and `anthropic` packages. Replaying a cassette recorded through those SDKs needs them installed; without them the pytest plugin skips the exported test instead of failing it, and the check would pass without replaying anything.
+
 ## Outputs
 
 `exit-code`, `result` (`passed` or `failed`), `mode`, `summary-file` and `sarif-file`.
