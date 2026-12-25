@@ -318,6 +318,17 @@ def _result_output(result: Any) -> Any:
 # ---------------------------------------------------------------------------
 
 
+def _generation_tool_calls(output: Any) -> list[dict[str, Any]]:
+    """Tool calls in an OpenAI Agents generation output (chat completion dumps or
+    Responses API output items), as ``[{id, type, name, arguments}]``."""
+    from .openai_agents import generation_tool_calls
+
+    try:
+        return generation_tool_calls(output)
+    except Exception:
+        return []
+
+
 class OpenAIAgentsTracingProcessor:
     """Duck-typed OpenAI Agents SDK ``TracingProcessor``.
 
@@ -571,6 +582,10 @@ class OpenAIAgentsTracingProcessor:
             {"role": "assistant", "parts": [{"type": "text", "content": _text_of(raw_output)}]}
         ]
         payload: dict[str, Any] = {"messages": out_messages, "model": model}
+        calls = _generation_tool_calls(raw_output)
+        if calls:
+            payload["tool_calls"] = calls
+            payload["finish_reason"] = "tool_calls"
         usage_payload = _usage_payload(usage)
         if usage_payload:
             payload["usage"] = usage_payload

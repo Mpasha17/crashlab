@@ -7,7 +7,8 @@ construct a client internally are recorded without a private ``_client`` hook.
 ``crashlab.integrations.litellm`` (``patch`` / ``unpatch``), ``.mcp``
 (``wrap_mcp_session``), ``.langchain`` (``CrashlabCallbackHandler``) and
 ``.frameworks`` (OpenAI Agents SDK, PydanticAI, CrewAI) and ``.frameworks_extra``
-(LlamaIndex, smolagents, Haystack). Optional packages are
+(LlamaIndex, smolagents, Haystack) and ``.openai_agents``
+(``wrap_openai_agent``, ``wrap_openai_runner``, ``instrument_openai_agents``). Optional packages are
 imported only when the corresponding integration is used — and the frameworks
 adapters never import ``agents``, ``pydantic_ai``, ``crewai``, ``llama_index``,
 ``smolagents`` or ``haystack`` at all — so a
@@ -36,12 +37,20 @@ from .frameworks_extra import (
     wrap_smolagent,
 )
 from .instrument import instrument, instrumented, uninstrument
+from .openai_agents import (
+    OpenAIAgentsAdapter,
+    instrument_openai_agents,
+    openai_agents_processor,
+    wrap_openai_agent,
+    wrap_openai_runner,
+)
 
 __all__ = [
     "CrashlabCallbackHandler",
     "CrewAICallback",
     "HaystackTracer",
     "LlamaIndexHandler",
+    "OpenAIAgentsAdapter",
     "OpenAIAgentsTracingProcessor",
     "PydanticAIAdapter",
     "crashlab_step_callback",
@@ -49,17 +58,22 @@ __all__ = [
     "frameworks",
     "frameworks_extra",
     "instrument",
+    "instrument_openai_agents",
     "instrumented",
     "langchain",
     "litellm",
     "llama_index_handler",
     "mcp",
+    "openai_agents",
+    "openai_agents_processor",
     "uninstrument",
     "wrap_crew",
     "wrap_mcp_session",
     "wrap_pipeline",
     "wrap_pydantic_ai_agent",
     "wrap_query_engine",
+    "wrap_openai_agent",
+    "wrap_openai_runner",
     "wrap_smolagent",
 ]
 

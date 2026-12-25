@@ -134,6 +134,47 @@ A callback cannot cancel a provider call. For offline `crashlab.replay`, wrap th
 OpenAI client as well; the processor alone is enough to inspect a live
 `crashlab.record()` run.
 
+### First-class adapter: `wrap_openai_agent`, `wrap_openai_runner`, tracing processor
+
+`crashlab.integrations.openai_agents` records an Agents SDK run without wrapping the
+OpenAI client. It is duck-typed and never imports `agents`.
+
+```python
+import crashlab
+from agents import Agent, Runner
+from crashlab.integrations import wrap_openai_runner
+
+wrap_openai_runner(Runner)  # every Runner.run / run_sync / run_streamed is a crashlab run
+result = Runner.run_sync(agent, "Where is my order?")
+```
+
+- `wrap_openai_runner(Runner, name=None, wrap_agents=True, trace=True)` runs `run` and
+  `run_sync` inside `crashlab.record()` (unless a run is already active) and stores
+  `final_output` as the run output. `run_streamed` opens a record that closes when
+  `stream_events()` ends. It passes the starting agent to `wrap_openai_agent` and
+  registers the tracing processor.
+- `wrap_openai_agent(agent)` wraps the agent's `model` object, so each `get_response` /
+  `stream_response` is a `chat` step with the model, input messages, output, the tool
+  calls the model asked for and token usage. Each function tool becomes an
+  `execute_tool` step with its arguments and result; a tool that raises is a failing
+  tool step even when the SDK turns the error into a message for the model. Handoff
+  targets are wrapped too, so their steps carry their own `gen_ai.agent.name`.
+- `instrument_openai_agents()` (or `add_trace_processor(openai_agents_processor())`)
+  registers `OpenAIAgentsAdapter`, a tracing processor. It records handoffs as
+  `from -> to` steps attributed to the agent that handed off, guardrail checks
+  (`guardrail:<name>`; a tripped guardrail is a failing step), and generations for
+  agents whose `model` is a model-name string.
+
+Nothing is recorded twice: calls already recorded by `crashlab.wrap()`,
+`crashlab.instrument()` or `@crashlab.tool` are skipped, and the processor skips
+generations and tool calls that `wrap_openai_agent` recorded.
+
+**Limits.** When `agent.model` is a string (or `run_config.model` picks the model), the
+generation is recorded from the tracing span, which only holds input and output when
+the SDK's model puts them there (OpenAI chat completions / Responses models do). The
+adapter records runs; for offline `crashlab.replay` of provider calls, wrap the OpenAI
+client as well.
+
 ## PydanticAI
 
 `wrap_pydantic_ai_agent` wraps a PydanticAI-like `Agent` (`run`, `run_sync`, and

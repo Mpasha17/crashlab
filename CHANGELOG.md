@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### OpenAI Agents SDK adapter
+- Added `crashlab.integrations.wrap_openai_agent`, `wrap_openai_runner`, `instrument_openai_agents` and `openai_agents_processor` (`OpenAIAgentsAdapter`): record OpenAI Agents SDK runs (LLM generations with model, usage and tool calls; function-tool calls with results; handoffs attributed to agent names; guardrail trips and errors as failing steps) without double-recording calls already captured by `crashlab.wrap`, `crashlab.instrument` or `@crashlab.tool`. See `docs/integrations.md`.
+
 ## 0.0.8 (pre-alpha) - 2026-12-04
 
 ### Fixes from the SOPGuard trial
