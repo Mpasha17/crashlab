@@ -271,12 +271,12 @@ describe("redaction", () => {
   });
 
   it("redacts secrets before writing", async () => {
-    const t = tool(async () => ({ key: "sk-abcdefghijklmnopqrstuvwxyz1234", note: "token gsk_abcdefghijklmnopqrstuvwxyz" }), { name: "leak" });
+    const t = tool(async () => ({ key: "sk-abcdefghijklmnopqrstuvwxyz1234", note: "token " + "gsk_" + "abcdefghijklmnopqrstuvwxyz" }), { name: "leak" });
     await record("leak", () => t(), { dir });
     const run = load("last", dir);
     const txt = fs.readFileSync(path.join(dir, "runs", run.run_id, "cassette.jsonl"), "utf8");
     expect(txt).not.toContain("sk-abcdefghijklmnopqrstuvwxyz1234");
-    expect(txt).not.toContain("gsk_abcdefghijklmnopqrstuvwxyz");
+    expect(txt).not.toContain("" + "gsk_" + "abcdefghijklmnopqrstuvwxyz");
     expect(txt).toContain("[REDACTED]");
   });
 });

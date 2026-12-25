@@ -111,7 +111,7 @@ const redactCases = [
   { api_key: "abc", max_tokens: 5, Authorization: "Bearer abcdefgh", secretary: "x", next_page_token: "abc", password: "", token: "t" },
   "use sk-abcdefghijklmnopqrstuvwxyz1234 and sk-proj-abcdefghijklmnopqrstuvwxyz",
   "AKIAABCDEFGHIJKLMNOP gh_abcdefghijklmnopqrstuvwxyz1234 github_pat_abcdefghijklmnopqrstuvwxyz xai-abcdefghijklmnopqrstuvwxyz",
-  "AIzaSyA-abcdefghijklmnopqrstuvwxyz123456 xoxb-abcdefghijkl hf_abcdefghijklmnopqrstuvwxyz gsk_abcdefghijklmnopqrstuvwxyz AQ.Ab8RN6abcdefghijklmnopqrst",
+  "AIzaSyA-abcdefghijklmnopqrstuvwxyz123456 xoxb-abcdefghijkl hf_abcdefghijklmnopqrstuvwxyz " + "gsk_" + "abcdefghijklmnopqrstuvwxyz" + " " + "AQ." + "Ab8RN6abcdefghijklmnopqrst",
   "https://user:pw123@host/p http://a:b@h/?api_key=zzzz&x=1&token=qqqq",
   "OPENAI_API_KEY=abcdef MY_TOKEN: 'xyzzy'",
   '{"apiKey": "abc123", "monkey": "banana", "password": "p w", "auth_token": "zzz"}',
