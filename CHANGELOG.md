@@ -7,6 +7,7 @@
 
 ### Local web viewer
 - `crashlab view [RUN] [--port N] [--host 127.0.0.1] [--no-open]`: a local, read-only web viewer (stdlib server, one self-contained page, no CDN) listing runs like `crashlab ls --json`, with a step timeline (inputs/outputs, tokens, cost, errors), findings, checks and diagnosis, guard interventions, and a diff between two runs. `crashlab view --export out.html RUN [--with OTHER]` writes a static single-file HTML report. See `docs/viewer.md`.
+
 ### OpenAI Agents SDK adapter
 - Added `crashlab.integrations.wrap_openai_agent`, `wrap_openai_runner`, `instrument_openai_agents` and `openai_agents_processor` (`OpenAIAgentsAdapter`): record OpenAI Agents SDK runs (LLM generations with model, usage and tool calls; function-tool calls with results; handoffs attributed to agent names; guardrail trips and errors as failing steps) without double-recording calls already captured by `crashlab.wrap`, `crashlab.instrument` or `@crashlab.tool`. See `docs/integrations.md`.
 
