@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>crashlab view</title>
+<style>
+:root{--bg:#f5f6fa;--fg:#1d2330;--muted:#667085;--line:#e1e4ec;--card:#fff;--accent:#4f46e5;
+--pass:#137333;--fail:#b3261e;--warn:#a15c00;--chat:#5b6ad0;--tool:#2a9d8f;--soft:#eef0f7;
+--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--sans:system-ui,-apple-system,"Segoe UI",sans-serif}
+@media (prefers-color-scheme:dark){:root{--bg:#11131a;--fg:#e6e8ef;--muted:#98a1b3;--line:#272b38;
+--card:#191c25;--accent:#8b85ff;--pass:#5cc27a;--fail:#ff7b72;--warn:#e3a23a;--soft:#222634}}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.5 var(--sans);background:var(--bg);color:var(--fg)}
+header{display:flex;gap:.8rem;align-items:center;padding:.6rem 1rem;border-bottom:1px solid var(--line);
+background:var(--card);position:sticky;top:0;z-index:3}
+.logo{font-weight:700;letter-spacing:.01em}.logo span{color:var(--accent)}
+.tag{font-size:12px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:0 .5rem}
+header input{flex:1;max-width:28rem;padding:.35rem .6rem;border:1px solid var(--line);border-radius:6px;
+background:var(--bg);color:var(--fg);font:inherit}
+#layout{display:grid;grid-template-columns:minmax(17rem,23rem) 1fr;height:calc(100vh - 50px)}
+#runs{border-right:1px solid var(--line);overflow:auto;background:var(--card)}
+#main{overflow:auto;padding:1rem 1.4rem 3rem}
+.run{padding:.55rem .9rem;border-bottom:1px solid var(--line);cursor:pointer}
+.run:hover{background:var(--soft)}.run.on{background:var(--soft);box-shadow:inset 3px 0 0 var(--accent)}
+.run .top{display:flex;justify-content:space-between;gap:.5rem}
+.run .id{font:12px var(--mono);color:var(--muted)}
+.run .meta{color:var(--muted);font-size:12px}
+h2{font-size:1.15rem;margin:.2rem 0 .2rem}h3{font-size:.95rem;margin:1.4rem 0 .4rem}
+code,pre{font-family:var(--mono);font-size:12.5px}
+pre{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:.55rem .7rem;margin:.3rem 0;
+overflow:auto;white-space:pre-wrap;word-break:break-word;max-height:26rem}
+.muted{color:var(--muted)}.small{font-size:12px}
+.pass,.ok{color:var(--pass);font-weight:600}.fail,.error,.critical{color:var(--fail);font-weight:600}
+.warn,.unknown,.running{color:var(--warn);font-weight:600}.info{color:var(--muted)}
+.pill{display:inline-block;padding:.02rem .5rem;border-radius:999px;border:1px solid var(--line);
+font-size:12px;background:var(--card)}
+.cards{display:flex;flex-wrap:wrap;gap:.6rem;margin:.8rem 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.45rem .8rem;min-width:7rem}
+.card .k{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.card .v{font-size:1.05rem;font-weight:600}
+.tabs{display:flex;gap:.2rem;border-bottom:1px solid var(--line);margin:1rem 0 .8rem}
+.tabs button{border:0;background:none;color:var(--muted);font:inherit;padding:.45rem .8rem;cursor:pointer;
+border-bottom:2px solid transparent}
+.tabs button.on{color:var(--fg);border-bottom-color:var(--accent);font-weight:600}
+.tabs .n{font-size:11px;background:var(--soft);border-radius:999px;padding:0 .4rem;margin-left:.2rem}
+table{border-collapse:collapse;width:100%;background:var(--card)}
+td,th{border:1px solid var(--line);padding:.3rem .55rem;text-align:left;vertical-align:top}
+th{background:var(--soft);font-weight:600}td.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.step{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--chat);border-radius:8px;
+margin:.45rem 0;padding:.45rem .8rem}
+.step.tool{border-left-color:var(--tool)}.step.err{border-left-color:var(--fail)}.step.other{border-left-color:var(--muted)}
+.step>summary{cursor:pointer;display:flex;gap:.6rem;align-items:baseline;flex-wrap:wrap;list-style:none}
+.step>summary::-webkit-details-marker{display:none}
+.step .idx{font:12px var(--mono);color:var(--muted);min-width:1.6rem}
+.op{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.step .nm{font-weight:600}.step .sp{flex:1}
+.wf{position:relative;height:.5rem;background:var(--soft);border-radius:3px;margin:.35rem 0 .1rem}
+.wf i{position:absolute;top:0;bottom:0;border-radius:3px;min-width:2px;background:var(--chat)}
+.wf i.tool{background:var(--tool)}.wf i.err{background:var(--fail)}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:.8rem}
+.lbl{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin-top:.4rem}
+.finding{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.5rem .8rem;margin:.4rem 0}
+.quote{background:#fff4c2;color:#1d2330;padding:0 .2rem;border-radius:2px}
+.diff-add{color:var(--pass)}.diff-del{color:var(--fail)}.diff-hunk{color:var(--accent)}
+.st-same{color:var(--muted)}.st-response,.st-request,.st-different{color:var(--warn);font-weight:600}
+.st-only_a,.st-only_b{color:var(--fail);font-weight:600}
+.fd td{background:rgba(227,162,58,.12)}
+select,button.btn{font:inherit;padding:.3rem .5rem;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg)}
+@media (max-width:860px){#layout{grid-template-columns:1fr;height:auto}#runs{max-height:35vh;border-right:0;
+border-bottom:1px solid var(--line)}.cols{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">crash<span>lab</span> view</div>
+  <span class="tag" id="mode">local · read-only</span>
+  <input id="q" type="search" placeholder="Filter runs by id, name, outcome, tag…" autocomplete="off">
+</header>
+<div id="layout">
+  <aside id="runs"></aside>
+  <main id="main"><p class="muted">Select a run on the left.</p></main>
+</div>
+<script id="crashlab-data" type="application/json">__CRASHLAB_DATA__</script>
+<script>
+(function () {
+  "use strict";
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const pretty = (v) => (typeof v === "string" ? v : JSON.stringify(v, null, 2));
+  const money = (v) => (v == null ? "" : (v === 0 ? "$0" : (v >= 0.0001 ? "$" + v.toFixed(4) : "$" + v.toFixed(6))));
+  const dur = (ms) => (ms == null ? "" : (ms >= 1000 ? (ms / 1000).toFixed(2) + " s" : ms.toFixed(0) + " ms"));
+  const when = (t) => { if (!t) return ""; const d = new Date(t); return isNaN(d) ? String(t) : d.toLocaleString(); };
+  const cls = (w) => '<span class="' + esc(w) + '">' + esc(w) + "</span>";
+  const raw = $("crashlab-data").textContent.trim();
+  const EMBED = raw && raw !== "null" ? JSON.parse(raw) : null;
+  if (EMBED) $("mode").textContent = "exported report · read-only";
+  const state = { runs: [], run: null, tab: "timeline", cache: {} };
+
+  async function get(path) {
+    if (EMBED) {
+      if (path === "runs") return EMBED.runs;
+      if (path.startsWith("run/")) {
+        const id = resolve(path.slice(4));
+        if (EMBED.details[id]) return EMBED.details[id];
+        throw new Error("run " + path.slice(4) + " is not in this exported report");
+      }
+      const [a, b] = path.slice(5).split("/");
+      const key = resolve(a) + "/" + resolve(b);
+      if (EMBED.diffs[key]) return EMBED.diffs[key];
+      if (EMBED.diffs[resolve(b) + "/" + resolve(a)]) return EMBED.diffs[resolve(b) + "/" + resolve(a)];
+      throw new Error("this diff is not in the exported report (export both runs, or use crashlab view)");
+    }
+    const url = path === "runs" ? "api/runs" : path.startsWith("run/") ?
+      "api/runs/" + encodeURIComponent(path.slice(4)) :
+      "api/diff?a=" + encodeURIComponent(path.slice(5).split("/")[0]) + "&b=" + encodeURIComponent(path.slice(5).split("/")[1]);
+    const r = await fetch(url, { headers: { "Accept": "application/json" }, cache: "no-store" });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || (r.status + " " + r.statusText));
+    return j;
+  }
+  function resolve(ref) {
+    if (!ref || ref === "last") return state.runs.length ? state.runs[0].run_id : ref;
+    const hits = state.runs.filter((r) => r.run_id === ref.toUpperCase());
+    if (hits.length) return hits[0].run_id;
+    const pre = state.runs.filter((r) => r.run_id.startsWith(ref.toUpperCase()));
+    return pre.length === 1 ? pre[0].run_id : ref;
+  }
+
+  function renderList() {
+    const q = $("q").value.trim().toLowerCase();
+    const box = $("runs");
+    const rows = state.runs.filter((r) => !q || [r.run_id, r.name, r.outcome, r.status, (r.tags || []).join(" ")]
+      .join(" ").toLowerCase().includes(q));
+    if (!rows.length) { box.innerHTML = '<p class="muted" style="padding:.8rem">No runs.</p>'; return; }
+    box.innerHTML = rows.map((r) => {
+      const found = r.flag_count ? ' · <span class="' + esc(r.max_severity || "") + '">' + esc(r.flag_count) + " " +
+        esc(r.max_severity || "finding") + "</span>" : "";
+      const rel = r.forked_from || r.parent_run_id ? " · fork" : (r.replay_of ? " · replay" : "");
+      return '<div class="run' + (r.run_id === state.run ? " on" : "") + '" data-id="' + esc(r.run_id) + '">' +
+        '<div class="top"><strong>' + esc(r.name) + '</strong><span>' + cls(r.outcome) + "</span></div>" +
+        '<div class="id">' + esc(r.run_id) + esc(rel) + "</div>" +
+        '<div class="meta">' + esc(r.steps) + " steps · " + esc(r.total_tokens) + " tok" +
+        (r.cost_usd != null ? " · " + esc(money(r.cost_usd)) : "") + found + " · " + esc(when(r.started_at)) + "</div></div>";
+    }).join("");
+    box.querySelectorAll(".run").forEach((n) => { n.onclick = () => { location.hash = "#/run/" + n.dataset.id; }; });
+  }
+
+  function card(k, v) { return '<div class="card"><div class="k">' + esc(k) + '</div><div class="v">' + v + "</div></div>"; }
+
+  function header(d) {
+    const u = d.usage || {};
+    let h = "<h2>" + esc(d.name) + " " + cls(d.outcome) + ' <span class="pill">' + esc(d.status) + "</span></h2>" +
+      '<div class="muted small"><code>' + esc(d.run_id) + "</code> · " + esc(when(d.started_at)) +
+      (d.entrypoint ? " · <code>" + esc(d.entrypoint) + "</code>" : "") + "</div>";
+    if (d.outcome_reason) h += '<div class="small">' + esc(d.outcome_reason) + "</div>";
+    if (d.forked_from) h += '<div class="small muted">fork of <a href="#/run/' + esc(d.forked_from) + '">' +
+      esc(d.forked_from) + "</a> at step " + esc(d.fork_step) + (d.patch_description ? " · " + esc(d.patch_description) : "") + "</div>";
+    if (d.replay_of) h += '<div class="small muted">replay of <a href="#/run/' + esc(d.replay_of) + '">' + esc(d.replay_of) + "</a></div>";
+    h += '<div class="cards">' + card("steps", esc(u.steps)) + card("LLM / tool", esc(u.llm_calls) + " / " + esc(u.tool_calls)) +
+      card("tokens", esc(u.total_tokens)) + card("cost", esc(money(d.cost_usd) || "–")) +
+      card("wall time", esc(dur(u.wall_time_ms) || "–")) + card("errors", esc(u.errors)) +
+      card("findings", esc((d.findings || []).length)) + "</div>";
+    if (d.error) h += '<div class="finding"><span class="fail">' + esc(d.error.type) + "</span>: " + esc(d.error.message) + "</div>";
+    return h;
+  }
+
+  function stepKind(s) {
+    if (s.error) return "err";
+    if (s.operation === "chat" || s.operation === "embeddings") return "chat";
+    if (s.operation === "execute_tool" || s.operation === "invoke_agent") return "tool";
+    return "other";
+  }
+
+  function timeline(d) {
+    const steps = d.steps || [];
+    if (!steps.length) return '<p class="muted">No steps recorded.</p>';
+    const t0 = Math.min(...steps.map((s) => Date.parse(s.started_at) || 0));
+    const span = Math.max(...steps.map((s) => ((Date.parse(s.started_at) || t0) - t0) + (s.duration_ms || 0))) || 1;
+    const flagged = new Set();
+    (d.findings || []).forEach((f) => (f.steps && f.steps.length ? f.steps : [f.step]).forEach((i) => { if (i != null) flagged.add(i); }));
+    return steps.map((s) => {
+      const k = stepKind(s);
+      const off = Math.max((Date.parse(s.started_at) || t0) - t0, 0);
+      const open = s.error || flagged.has(s.idx) ? " open" : "";
+      let sum = '<summary><span class="idx">#' + esc(s.idx) + '</span><span class="op">' + esc(s.operation) + "</span>" +
+        '<span class="nm">' + esc(s.name) + "</span>" + (s.agent ? '<span class="pill">@' + esc(s.agent) + "</span>" : "") +
+        (flagged.has(s.idx) ? '<span class="pill warn">finding</span>' : "") +
+        ((s.guard || []).length ? '<span class="pill">guard ×' + esc(s.guard.length) + "</span>" : "") +
+        '<span class="sp"></span><span class="muted small">' +
+        (s.tokens ? esc(s.tokens[0]) + " / " + esc(s.tokens[1]) + " tok · " : "") +
+        (s.cost_usd != null ? esc(money(s.cost_usd)) + " · " : "") + esc(dur(s.duration_ms)) +
+        (s.source && s.source !== "live" ? " · " + esc(s.source) : "") + "</span></summary>";
+      let body = '<div class="wf" title="' + esc("+" + off.toFixed(0) + " ms") + '"><i class="' + (k === "chat" ? "" : k) +
+        '" style="left:' + (off / span * 100).toFixed(2) + "%;width:" + Math.max((s.duration_ms || 0) / span * 100, 0.3).toFixed(2) + '%"></i></div>';
+      if (s.error) body += '<div class="finding"><span class="fail">' + esc(s.error.type) + "</span>: " + esc(s.error.message) +
+        (s.error.traceback ? "<details><summary class=\"small muted\">traceback</summary><pre>" + esc(s.error.traceback) + "</pre></details>" : "") + "</div>";
+      body += '<div class="cols"><div><div class="lbl">input</div><pre>' + esc(pretty(s.input)) + "</pre></div>" +
+        '<div><div class="lbl">output</div><pre>' + esc(s.output == null ? "" : pretty(s.output)) + "</pre></div></div>";
+      return '<details class="step ' + k + '"' + open + ">" + sum + body + "</details>";
+    }).join("");
+  }
+
+  function findings(d) {
+    let h = "";
+    const dg = d.diagnosis;
+    h += "<h3>Diagnosis" + (d.diagnosis_source === "heuristic" ? ' <span class="pill">heuristic, not saved</span>' : "") + "</h3>";
+    if (!dg) h += '<p class="muted">No diagnosis. Run <code>crashlab diagnose ' + esc(d.run_id) + "</code>.</p>";
+    else {
+      h += '<div class="finding"><div><strong>' + esc(dg.label) + "</strong>" +
+        (dg.failing_step != null ? " · failing step " + esc(dg.failing_step) : "") +
+        ' · <span class="muted">confidence ' + esc(Number(dg.confidence || 0).toFixed(2)) +
+        (dg.model ? " · " + esc(dg.model) : "") + "</span></div>" +
+        "<p>" + esc(dg.root_cause) + "</p>" +
+        (dg.explanation && dg.explanation !== dg.root_cause ? '<p class="small">' + esc(dg.explanation) + "</p>" : "") +
+        ((dg.evidence || []).length ? "<ul>" + dg.evidence.map((e) => "<li>step " + esc(e.step_idx) + " <code>" +
+          esc(e.field) + '</code>: <span class="quote">' + esc(e.quote) + "</span></li>").join("") + "</ul>" : "") +
+        ((dg.fixes || []).length ? '<div class="lbl">proposed fixes</div><ol>' + dg.fixes.map((f) => "<li><strong>" +
+          esc(f.kind) + "</strong> " + esc(f.target) + (f.rationale ? ' <span class="muted">– ' + esc(f.rationale) + "</span>" : "") +
+          (f.after ? "<pre>" + esc(f.after) + "</pre>" : "") + "</li>").join("") + "</ol>" : "") + "</div>";
+    }
+    h += "<h3>Checks</h3>";
+    h += (d.checks || []).length ? "<table><tr><th>check</th><th>status</th><th>message</th></tr>" + d.checks.map((c) =>
+      "<tr><td>" + esc(c.name) + "</td><td>" + cls(c.status) + "</td><td>" + esc(c.message || "") + "</td></tr>").join("") + "</table>"
+      : '<p class="muted">No checks.</p>';
+    h += "<h3>Runtime findings</h3>";
+    h += (d.findings || []).length ? d.findings.map((f) => '<div class="finding">' + cls(f.severity) + " <strong>" + esc(f.kind) +
+      '</strong> <span class="muted small">step ' + esc((f.steps && f.steps.length ? f.steps : [f.step]).join(", ")) + "</span>" +
+      (f.stopped_run ? ' <span class="pill fail">stopped the run</span>' : "") + "<div>" + esc(f.message) + "</div>" +
+      ((f.evidence || []).length ? '<div class="small">' + f.evidence.map((e) => "step " + esc(e.step_idx) + " <code>" + esc(e.field) +
+        '</code>: <span class="quote">' + esc(e.quote) + "</span>").join("<br>") + "</div>" : "") + "</div>").join("")
+      : '<p class="muted">No runtime findings.</p>';
+    return h;
+  }
+
+  function guard(d) {
+    const rows = d.guard || [];
+    const fs = (d.findings || []).filter((f) => String(f.kind).startsWith("guard."));
+    if (!rows.length && !fs.length) return '<p class="muted">No guard interventions in this run.</p>';
+    let h = rows.length ? "<table><tr><th>step</th><th>call</th><th>policy</th><th>action</th><th>detail</th></tr>" +
+      rows.map((r) => "<tr><td>" + esc(r.step) + "</td><td>" + esc(r.operation) + " " + esc(r.call) + "</td><td>" +
+        esc(r.policy) + "</td><td>" + esc(r.action) + "</td><td><code>" + esc(typeof r.detail === "object" && r.detail ?
+        Object.entries(r.detail).map(([k, v]) => k + "=" + pretty(v)).join(", ") : (r.detail ?? "")) + "</code></td></tr>").join("") +
+      "</table>" : "";
+    if (fs.length) h += "<h3>Guard findings</h3>" + fs.map((f) => '<div class="finding">' + cls(f.severity) + " " + esc(f.kind) +
+      ": " + esc(f.message) + "</div>").join("");
+    return h;
+  }
+
+  function diffLines(text) {
+    return '<pre>' + String(text || "").split("\n").map((l) => {
+      const c = l.startsWith("+") && !l.startsWith("+++") ? "diff-add" : l.startsWith("-") && !l.startsWith("---") ? "diff-del" :
+        l.startsWith("@@") ? "diff-hunk" : "";
+      return c ? '<span class="' + c + '">' + esc(l) + "</span>" : esc(l);
+    }).join("\n") + "</pre>";
+  }
+
+  function diffView(x) {
+    let h = "<h3>A <code>" + esc(x.a.run_id) + "</code> (" + esc(x.a.name) + ", " + cls(x.a.outcome) + ") vs B <code>" +
+      esc(x.b.run_id) + "</code> (" + esc(x.b.name) + ", " + cls(x.b.outcome) + ")</h3>";
+    if (x.relation) h += '<div class="small muted">' + esc(x.relation) + "</div>";
+    h += "<p>" + esc(x.summary) + "</p>";
+    const ua = x.usage.a, ub = x.usage.b;
+    h += "<table><tr><th></th><th>A</th><th>B</th></tr>" + [["steps", "steps"], ["LLM calls", "llm_calls"], ["tool calls", "tool_calls"],
+      ["tokens", "total_tokens"], ["errors", "errors"]].map(([l, k]) => "<tr><td>" + l + '</td><td class="num">' + esc(ua[k]) +
+      '</td><td class="num">' + esc(ub[k]) + "</td></tr>").join("") + "</table>";
+    if ((x.checks || []).length) h += "<h3>Checks</h3><table><tr><th>check</th><th>A</th><th>B</th></tr>" + x.checks.map((c) =>
+      "<tr><td>" + esc(c.name) + "</td><td>" + cls(c.a ?? "–") + "</td><td>" + cls(c.b ?? "–") + "</td></tr>").join("") + "</table>";
+    const fc = (x.findings || []).filter((f) => f.changed);
+    if (fc.length) h += "<h3>Findings that changed</h3><table><tr><th>kind</th><th>A</th><th>B</th></tr>" + fc.map((f) =>
+      "<tr><td>" + esc(f.kind) + "</td><td>" + f.a.map((m) => cls(m.severity) + " " + esc(m.message)).join("<br>") + "</td><td>" +
+      f.b.map((m) => cls(m.severity) + " " + esc(m.message)).join("<br>") + "</td></tr>").join("") + "</table>";
+    h += "<h3>Steps</h3><table><tr><th>#</th><th>A</th><th>B</th><th>status</th><th>fields</th></tr>" + x.steps.map((s) =>
+      '<tr class="' + (s.idx === x.first_divergence ? "fd" : "") + '"><td>' + esc(s.idx) + "</td><td>" + esc(s.a || "") + "</td><td>" +
+      esc(s.b || "") + '</td><td class="st-' + esc(s.status) + '">' + esc(s.status) + "</td><td>" + esc((s.fields || []).join(", ")) + "</td></tr>" +
+      (s.detail ? '<tr><td></td><td colspan="4">' + diffLines(s.detail) + "</td></tr>" : "")).join("") + "</table>";
+    return h;
+  }
+
+  function diffPicker(d) {
+    const opts = state.runs.filter((r) => r.run_id !== d.run_id).map((r) => '<option value="' + esc(r.run_id) + '">' +
+      esc(r.run_id.slice(0, 12)) + " · " + esc(r.name) + " · " + esc(r.outcome) + "</option>").join("");
+    const parent = d.forked_from || d.replay_of;
+    return '<div class="row"><span>Compare this run (A) with (B): </span><select id="other"><option value="">choose a run…</option>' +
+      opts + '</select> <button class="btn" id="goDiff">Diff</button>' +
+      (parent ? ' <button class="btn" id="parentDiff">Diff with parent ' + esc(parent.slice(0, 10)) + "</button>" : "") +
+      '</div><div id="diffout"></div>';
+  }
+
+  async function showDiff(a, b) {
+    const out = $("diffout");
+    out.innerHTML = '<p class="muted">Loading…</p>';
+    try { out.innerHTML = diffView(await get("diff/" + a + "/" + b)); }
+    catch (e) { out.innerHTML = '<p class="fail">' + esc(e.message) + "</p>"; }
+  }
+
+  async function showRun(ref, tab, other) {
+    const id = resolve(ref);
+    state.run = id;
+    renderList();
+    let d;
+    try { d = state.cache[id] || (state.cache[id] = await get("run/" + ref)); }
+    catch (e) { $("main").innerHTML = '<p class="fail">' + esc(e.message) + "</p>"; return; }
+    state.run = d.run_id;
+    renderList();
+    const tabs = [["timeline", "Timeline", (d.steps || []).length], ["findings", "Findings & diagnosis", (d.findings || []).length],
+      ["guard", "Guard", (d.guard || []).length], ["diff", "Diff", null]];
+    const cur = tabs.some((t) => t[0] === tab) ? tab : "timeline";
+    let h = header(d) + '<div class="tabs">' + tabs.map(([k, l, n]) => '<button data-tab="' + k + '" class="' + (k === cur ? "on" : "") +
+      '">' + l + (n ? '<span class="n">' + esc(n) + "</span>" : "") + "</button>").join("") + "</div>";
+    h += cur === "timeline" ? timeline(d) : cur === "findings" ? findings(d) : cur === "guard" ? guard(d) : diffPicker(d);
+    $("main").innerHTML = h;
+    $("main").querySelectorAll(".tabs button").forEach((b) => {
+      b.onclick = () => { location.hash = "#/run/" + d.run_id + "/" + b.dataset.tab; };
+    });
+    if (cur === "diff") {
+      $("goDiff").onclick = () => { const o = $("other").value; if (o) showDiff(d.run_id, o); };
+      const pb = $("parentDiff");
+      if (pb) pb.onclick = () => showDiff(d.forked_from || d.replay_of, d.run_id);
+      if (other) { $("other").value = resolve(other); showDiff(d.run_id, other); }
+    }
+  }
+
+  function route() {
+    const parts = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
+    if (parts[0] === "run" && parts[1]) { showRun(parts[1], parts[2], parts[3]); return; }
+    if (parts[0] === "diff" && parts[1] && parts[2]) { showRun(parts[1], "diff", parts[2]); return; }
+    if (state.runs.length) showRun(state.runs[0].run_id, "timeline");
+  }
+
+  $("q").oninput = renderList;
+  window.addEventListener("hashchange", route);
+  get("runs").then((rows) => {
+    state.runs = rows;
+    renderList();
+    if (!location.hash && EMBED && EMBED.initial) location.hash = "#/run/" + EMBED.initial;
+    route();
+  }).catch((e) => { $("main").innerHTML = '<p class="fail">' + esc(e.message) + "</p>"; });
+})();
+</script>
+</body>
+</html>
