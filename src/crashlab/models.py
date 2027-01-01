@@ -44,7 +44,7 @@ class TaxonomyLabel(str, Enum):
 
 
 Operation = Literal["chat", "embeddings", "execute_tool", "invoke_agent", "custom"]
-RunStatus = Literal["running", "ok", "error"]
+RunStatus = Literal["running", "ok", "error", "interrupted"]
 Outcome = Literal["pass", "fail", "unknown"]
 # live: really executed; cassette: served from a recording; patched: changed by a fork
 # patch; blocked: a side-effect tool a replay / fork refused to run; fake: a side-effect

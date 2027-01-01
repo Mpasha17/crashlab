@@ -163,7 +163,7 @@ def find_flakes(
         loader = store.load_run
         runs = []
         for row in store.list_runs(limit=limit, name=name):
-            if row.get("status") == "running" or row.get("replay_of"):
+            if row.get("status") in ("running", "interrupted") or row.get("replay_of"):
                 continue
             try:  # the index row has everything but the steps: load those per group
                 runs.append(Run.model_validate(json.loads(row["run_json"])))
@@ -173,7 +173,11 @@ def find_flakes(
         runs = [r for r in runs if r.name == name]
     groups: dict[tuple[str, str, str | None], list[Run]] = {}
     for r in runs:
-        if r.status == "running" or r.replay_of is not None or r.forked_from is not None:
+        if (
+            r.status in ("running", "interrupted")
+            or r.replay_of is not None
+            or r.forked_from is not None
+        ):
             continue
         version = None if across_versions else _code_key(r)
         groups.setdefault((r.name, input_key(r), version), []).append(r)

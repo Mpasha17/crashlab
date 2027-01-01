@@ -53,7 +53,7 @@ app = typer.Typer(
     rich_markup_mode="rich",
 )
 
-_STATUS_STYLE = {"ok": "green", "error": "red", "running": "yellow"}
+_STATUS_STYLE = {"ok": "green", "error": "red", "running": "yellow", "interrupted": "magenta"}
 _OUTCOME_STYLE = {"pass": "green", "fail": "red", "unknown": "dim"}
 _CHECK_STYLE = {"pass": "green", "fail": "red", "error": "red"}
 _SEV_STYLE = {"info": "dim", "warn": "yellow", "error": "red", "critical": "bold red"}
@@ -1179,6 +1179,7 @@ def diagnose_cmd(
     """Diagnose stored runs: failure label, culprit step, root cause and verbatim evidence
     from one LLM call, validated against the trace (unsupported answers become UNKNOWN)."""
     from .diagnose import DiagnoseError, candidates, compact, diagnose
+    from .diagnose.diagnoser import missing_diagnoser_config
 
     console = _console()
     store = Store()
@@ -1188,6 +1189,18 @@ def diagnose_cmd(
         if not api_key:
             console.print(f"[red]${_e(api_key_env)} is not set[/]")
             raise typer.Exit(code=2)
+    if not heuristic and not show_prompt and not fix:
+        reason = missing_diagnoser_config(model, base_url, api_key)
+        if reason is not None:
+            heuristic = True
+            note = (
+                f"Note: {reason}; using heuristic diagnosis "
+                "(pass --model or set $CRASHLAB_DIAGNOSER_MODEL for LLM diagnosis)."
+            )
+            if as_json:
+                typer.echo(note, err=True)
+            else:
+                console.print(f"[dim]{_e(note)}[/]")
     out: list[dict[str, Any]] = []
     for ref in run_refs or ["last"]:
         run = _resolve(store, ref)
@@ -1438,10 +1451,10 @@ def replay_cmd(
         console.print(f"[red]cannot replay:[/] {_e(err)}")
         raise typer.Exit(code=2) from err
     served = sum(1 for s in rep.steps if s.source == "cassette")
-    if source.status == "running":
+    if source.status in ("running", "interrupted"):
         console.print(
             f"[green]reproduced[/]: {served}/{len(rep.steps)} steps served from the cassette. "
-            "[yellow]The recording never finished[/] (status running: its process was "
+            f"[yellow]The recording never finished[/] (status {source.status}: its process was "
             "killed or is still running): everything it recorded matched; the replay's "
             + (f"error ({_e(rep.error.type)})" if rep.error else "output")
             + " has nothing to be compared with."

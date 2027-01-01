@@ -974,7 +974,7 @@ def test_cli_without_model_explains(monkeypatch):
     _policy_run()
     monkeypatch.delenv("CRASHLAB_DIAGNOSER_MODEL", raising=False)
     res = runner.invoke(app, ["diagnose"])
-    assert res.exit_code == 1 and "no diagnoser model" in res.output
+    assert res.exit_code == 0 and "heuristic" in res.output.lower()
 
 
 def test_parse_json_accepts_single_quoted_values():

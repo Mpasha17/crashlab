@@ -790,6 +790,7 @@ class NoLlmCalls(Detector):
             severity="warn", step=first.idx, steps=[s.idx for s in tools], key="run",
             message=f"{len(tools)} tool call(s) but no LLM call was recorded: wrap the "
                     "client the framework uses (crashlab.wrap / "
+                    "crashlab.instrument(httpx=True) / "
                     "crashlab.integrations.litellm.patch()); see examples/integrations/",
         )]  # fmt: skip
 

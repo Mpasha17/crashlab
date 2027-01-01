@@ -557,7 +557,8 @@ def t_replay_run(srv: Server, a: dict[str, Any]) -> Any:
 
 TOOLS: tuple[Tool, ...] = (
     Tool("list_runs", "List recorded agent runs, newest first, with status, outcome, cost.",
-         {"name": _NAME, "status": {"type": "string", "enum": ["running", "ok", "error"]},
+         {"name": _NAME, "status": {"type": "string",
+          "enum": ["running", "ok", "error", "interrupted"]},
           "since": _SINCE,
           "flagged": {"type": "boolean", "description": "Only runs with findings."},
           "limit": _LIMIT}, (), t_list_runs),

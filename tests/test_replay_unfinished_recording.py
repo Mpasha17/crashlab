@@ -60,7 +60,11 @@ def _record_killed(tmp_path, crashlab_dir) -> crashlab.Run:
         p.send_signal(signal.SIGKILL)
         p.wait(timeout=20)
     run = crashlab.load("last")
-    assert run.status == "running" and [s.idx for s in run.steps] == [0, 1, 2]
+    assert (
+        run.status == "interrupted"
+        and run.usage.steps == 3
+        and [s.idx for s in run.steps] == [0, 1, 2]
+    )
     return run
 
 

@@ -49,6 +49,8 @@ _refcount: dict[str, int] = {name: 0 for name in PROVIDERS}
 _sessions: list[tuple[tuple[str, ...], str | None]] = []
 # provider -> {class_name: original __init__}
 _original_inits: dict[str, dict[str, Any]] = {}
+# (cls, method_name) -> original unbound method on google.genai.models.(Async)Models
+_original_genai_methods: dict[tuple[type, str], Any] = {}
 # LiteLLM: only unpatch on the way down if we were the ones who patched
 _litellm_owned: bool = False
 _hook: _PostImportFinder | None = None
@@ -258,7 +260,13 @@ def _copy_overrides(proxy: Any, client: Any) -> None:
     for name, value in vars(proxy).items():
         if name == "_inner":
             continue
-        _try_setattr(client, name, value)
+        if not _try_setattr(client, name, value):
+            # Read-only @property backed by _<name> (e.g. google.genai.Client.models -> _models)
+            backing = f"_{name}"
+            if hasattr(client, backing) and getattr(client, name, None) is getattr(
+                client, backing, None
+            ):
+                _try_setattr(client, backing, value)
     _try_setattr(client, "__crashlab_wrapped__", True)
     _try_setattr(client, "_crashlab_instrumented", True)
 
@@ -285,8 +293,23 @@ def _wrap_anthropic_inplace(client: Any) -> None:
     _copy_overrides(wrapped, client)
 
 
+def _genai_models_class_patched(client: Any) -> bool:
+    for res in (
+        getattr(client, "models", None),
+        getattr(getattr(client, "aio", None), "models", None),
+    ):
+        if res is None:
+            continue
+        fn = getattr(type(res), "generate_content", None)
+        if getattr(fn, "__crashlab_instrumented_method__", False):
+            return True
+    return False
+
+
 def _wrap_genai_inplace(client: Any) -> None:
-    if _has_recording_resources(client, "models", "chats", "aio"):
+    if _genai_models_class_patched(client) or _has_recording_resources(
+        client, "models", "chats", "aio"
+    ):
         return
     from crashlab.capture.genai import WrappedGenAI, looks_like_genai
 
@@ -397,12 +420,69 @@ def _unpatch_litellm(mod: ModuleType | None) -> None:
     _litellm_owned = False
 
 
+def _patch_genai_models(mod: ModuleType | None) -> None:
+    """Patch ``google.genai.models.Models`` and ``AsyncModels`` at the class level.
+
+    ``google.genai.Client.models`` and ``Client.aio`` are read-only properties, so
+    patching the resource classes directly records both sync and async calls (and
+    ``chats.create(...).send_message(...)``, which delegates to ``Models``) without
+    needing to overwrite attributes on ``Client``.
+    """
+    models_mod = sys.modules.get("google.genai.models") or (
+        getattr(mod, "models", None) if mod is not None else None
+    )
+    if models_mod is None and mod is not None:
+        with contextlib.suppress(ImportError):
+            models_mod = importlib.import_module("google.genai.models")
+    if models_mod is None:
+        return
+    from crashlab.capture.genai import _make_models_method_wrapper
+
+    for cls_name, is_async in (("Models", False), ("AsyncModels", True)):
+        cls = getattr(models_mod, cls_name, None)
+        if cls is None or not isinstance(cls, type):
+            continue
+        for method_name, stream in (
+            ("generate_content", False),
+            ("generate_content_stream", True),
+        ):
+            key = (cls, method_name)
+            if key in _original_genai_methods:
+                continue
+            orig = cls.__dict__.get(method_name)
+            if orig is None or not callable(orig):
+                continue
+            if getattr(orig, "__crashlab_instrumented_method__", False):
+                continue
+            wrapped = _make_models_method_wrapper(
+                orig,
+                stream=stream,
+                is_async=is_async,
+                agent_fn=lambda: _agent_for("google_genai"),
+            )
+            _original_genai_methods[key] = orig
+            setattr(cls, method_name, wrapped)
+
+
+def _unpatch_genai_models() -> None:
+    for (cls, method_name), orig in list(_original_genai_methods.items()):
+        current = cls.__dict__.get(method_name)
+        if (
+            getattr(current, "__crashlab_instrumented_method__", False)
+            and getattr(current, "__crashlab_orig_method__", None) is orig
+        ):
+            setattr(cls, method_name, orig)
+    _original_genai_methods.clear()
+
+
 def _patch_provider(name: str) -> None:
     if name == "litellm":
         _patch_litellm(_module_for(name, try_import=True))
         return
     mod = _module_for(name, try_import=True)
     if mod is not None:
+        if name == "google_genai":
+            _patch_genai_models(mod)
         _patch_classes(name, mod)
 
 
@@ -410,11 +490,19 @@ def _unpatch_provider(name: str) -> None:
     if name == "litellm":
         _unpatch_litellm(sys.modules.get(_MODULE_NAME[name]))
         return
+    if name == "google_genai":
+        _unpatch_genai_models()
     _unpatch_classes(name, sys.modules.get(_MODULE_NAME[name]))
 
 
 def _patch_loaded_module(fullname: str, module: ModuleType) -> None:
     """Called after a watched module is imported (and for modules already loaded)."""
+    if fullname == "google.genai.models":
+        if _refcount.get("google_genai", 0) > 0:
+            with _lock:
+                if _refcount.get("google_genai", 0) > 0:
+                    _patch_genai_models(sys.modules.get("google.genai"))
+        return
     provider = next((p for p, n in _MODULE_NAME.items() if n == fullname), None)
     if provider is None or _refcount.get(provider, 0) <= 0:
         return
@@ -424,6 +512,8 @@ def _patch_loaded_module(fullname: str, module: ModuleType) -> None:
         if provider == "litellm":
             _patch_litellm(module)
         else:
+            if provider == "google_genai":
+                _patch_genai_models(module)
             _patch_classes(provider, module)
 
 
@@ -461,7 +551,9 @@ class _PostImportFinder(importlib.abc.MetaPathFinder):
         path: Any,
         target: ModuleType | None = None,
     ) -> importlib.machinery.ModuleSpec | None:
-        if fullname not in _MODULE_NAME.values() or fullname in self._busy:
+        if (
+            fullname not in _MODULE_NAME.values() and fullname != "google.genai.models"
+        ) or fullname in self._busy:
             return None
         self._busy.add(fullname)
         try:

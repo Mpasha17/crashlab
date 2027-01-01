@@ -184,6 +184,46 @@ def stale_state_hint(src: Any) -> str:
     )
 
 
+def _lookup_path(obj: Any, path: str) -> tuple[bool, Any]:
+    """Follow a dotted/indexed path like ``messages[0].parts[0].content``."""
+    cur = obj
+    if not path or path == "(value)":
+        return True, cur
+    for part in re.findall(r"[^.\[\]]+|\[\d+\]", path):
+        if part.startswith("[") and part.endswith("]"):
+            if not isinstance(cur, list):
+                return False, None
+            idx = int(part[1:-1])
+            if idx < 0 or idx >= len(cur):
+                return False, None
+            cur = cur[idx]
+        else:
+            if not isinstance(cur, dict) or part not in cur:
+                return False, None
+            cur = cur[part]
+    return True, cur
+
+
+def request_size_summary(expected: Any, actual: Any, fields: list[str]) -> list[str]:
+    """Concise char-length delta lines for differing string fields (e.g. prompt growth)."""
+    lines: list[str] = []
+    for raw_field in fields[:6]:
+        if raw_field.endswith((" (added)", " (removed)")):
+            continue
+        ok_e, val_e = _lookup_path(expected, raw_field)
+        ok_a, val_a = _lookup_path(actual, raw_field)
+        if ok_e and ok_a and isinstance(val_e, str) and isinstance(val_a, str):
+            le, la = len(val_e), len(val_a)
+            if le != la and max(le, la) >= 200:
+                delta = la - le
+                sign = "+" if delta > 0 else ""
+                lines.append(
+                    f"length changed: {raw_field} "
+                    f"(recorded {le:,} chars vs replay {la:,} chars, {sign}{delta:,})"
+                )
+    return lines
+
+
 def _both_chat(err: Any) -> bool:
     ops = [getattr(err, x, None) or {} for x in ("expected", "actual")]
     return all(isinstance(o, dict) and o.get("operation") == "chat" for o in ops)
@@ -227,6 +267,8 @@ class DivergenceError(Exception):
         lines = [f"replay diverged from run {self.source_run_id or '?'}: {self.summary}"]
         if self.fields:
             lines.append("differing fields: " + ", ".join(self.fields))
+        if self.kind == "request" and self.fields:
+            lines.extend(request_size_summary(self.expected, self.actual, self.fields))
         if self.diff:
             lines.append(self.diff)
             hint = nondeterminism_hint(self.diff) if self.kind == "request" else None

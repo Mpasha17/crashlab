@@ -639,8 +639,17 @@ def _is_async_fn(fn: Any) -> bool:
     return "Async" in name
 
 
+def _unwrap_instrumented(fn: Any, owner: Any) -> Any:
+    """If ``fn`` was class-patched by ``crashlab.instrument()``, bind the original method
+    so an explicit ``crashlab.wrap(client)`` never double-records."""
+    orig = getattr(fn, "__crashlab_orig_method__", None)
+    if orig is None:
+        return fn
+    return orig.__get__(owner, type(owner))
+
+
 def _wrap_generate(inner: Any, adapter: ChatAdapter, server: str | None, *, is_async: bool) -> Any:
-    fn = inner.generate_content
+    fn = _unwrap_instrumented(inner.generate_content, inner)
 
     def generate_content(*args: Any, **kwargs: Any) -> Any:
         call_kwargs = _expand_kwargs(args, kwargs, bind_to=fn)
@@ -744,7 +753,7 @@ def _replay_stream(call: ChatCall, src: Any, *, is_async_gen: bool) -> Any:
 
 
 def _wrap_stream(inner: Any, adapter: ChatAdapter, server: str | None, *, is_async: bool) -> Any:
-    fn = inner.generate_content_stream
+    fn = _unwrap_instrumented(inner.generate_content_stream, inner)
     is_async_gen = inspect.isasyncgenfunction(fn) or is_async
 
     def generate_content_stream(*args: Any, **kwargs: Any) -> Any:
@@ -1078,6 +1087,73 @@ def looks_like_genai(client: Any) -> bool:
     if mod == "google.genai" or mod.startswith("google.genai."):
         return type(client).__name__ in {"Client", "AsyncClient"}
     return False
+
+
+def _make_models_method_wrapper(
+    orig: Any,
+    *,
+    stream: bool,
+    is_async: bool,
+    agent_fn: Any,
+) -> Any:
+    """Build a class-level wrapper for ``google.genai.models.Models`` / ``AsyncModels``."""
+    import dataclasses
+    import functools
+
+    @functools.wraps(orig)
+    def wrapped(self: Any, *args: Any, **kwargs: Any) -> Any:
+        agent = agent_fn()
+        adapter = GENAI if agent is None else dataclasses.replace(GENAI, agent=agent)
+        server = _genai_server(self)
+        bound_orig = orig.__get__(self, type(self))
+        if stream:
+            call_kwargs = _expand_kwargs(args, kwargs, bind_to=bound_orig)
+            patched, idx, applied = prepare_request(adapter, call_kwargs)
+            if applied:
+                args, kwargs, call_kwargs = (), _to_native(patched), patched
+            call = ChatCall(
+                adapter, call_kwargs, server=server, stream=True, idx=idx, patches=applied
+            )
+            src = call.replay_source()
+            if src is not None:
+                is_async_gen = inspect.isasyncgenfunction(bound_orig) or is_async
+                return _replay_stream(call, src, is_async_gen=is_async_gen)
+            _apply_llm_fault(call)
+            try:
+                if applied:
+                    result = bound_orig(**kwargs) if kwargs else bound_orig(*args, **kwargs)
+                else:
+                    result = bound_orig(*args, **kwargs)
+            except BaseException as exc:
+                call.fail(exc)
+                raise
+            if inspect.isawaitable(result) and not inspect.isasyncgen(result):
+
+                async def _awaited() -> Any:
+                    try:
+                        resp = await result
+                    except BaseException as exc:
+                        call.fail(exc)
+                        raise
+                    return _wrap_result(call, resp, is_async=True)
+
+                return _awaited()
+            is_async_gen = inspect.isasyncgenfunction(bound_orig) or is_async
+            return _wrap_result(call, result, is_async=is_async_gen)
+
+        call_kwargs = _expand_kwargs(args, kwargs, bind_to=bound_orig)
+
+        def bound(*a: Any, **k: Any) -> Any:
+            if k and ("contents" in k or "messages" in k or "config" in k or "model" in k):
+                native = _to_native(k)
+                return _maybe_mutable(bound_orig(**native) if native else bound_orig(*a, **k))
+            return _maybe_mutable(bound_orig(*a, **k))
+
+        return invoke(adapter, bound, (), call_kwargs, server=server, is_async=is_async)
+
+    wrapped.__crashlab_instrumented_method__ = True  # type: ignore[attr-defined]
+    wrapped.__crashlab_orig_method__ = orig  # type: ignore[attr-defined]
+    return wrapped
 
 
 def wrap_genai(client: Any, *, agent: str | None = None) -> WrappedGenAI:

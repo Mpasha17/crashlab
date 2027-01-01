@@ -5,6 +5,14 @@
 ### OpenTelemetry export
 - Added `crashlab export RUN --otlp [--endpoint URL] [--headers key=value]` to send a recorded run to Langfuse, Arize Phoenix, Jaeger, Honeycomb or another OTLP/HTTP collector, and `crashlab export RUN --format otlp-json -o file.json` to write the same trace to a file. Also available as `crashlab.export_otlp()`. Uses the standard library and needs no extra dependencies. See `docs/opentelemetry.md`.
 
+### Dogfood fixes
+- `crashlab.instrument()` now patches `google.genai.models.Models` and `AsyncModels` at the class level (and falls back to `_models`/`_aio` for read-only properties), so `google.genai.Client` calls are recorded without needing an explicit `crashlab.wrap(client)`.
+- Strict replay request-divergence errors now report character-length deltas for differing string fields and note when replay targeted a different provider/endpoint (`server.address` / `gen_ai.provider.name`) than recorded.
+- `crashlab diagnose` now falls back to heuristic diagnosis with a one-line note when no diagnoser model or API key is configured.
+- Runs whose recording process died or timed out now keep step counts consistent across `crashlab ls`, `run.json`, and `crashlab.load()`, and stale `running` runs with a dead PID are marked `interrupted` on load/list.
+- Bound-method and classmethod `@crashlab.tool` steps now drop the receiver (`self`/`cls`, including non-standard receiver names and leading `*args`) from recorded arguments.
+- The `no_llm_calls` runtime-check hint now mentions `crashlab.instrument(httpx=True)`.
+
 ### TypeScript SDK
 - Checked `wrap()` against the real `openai` (7.82.1) and `@anthropic-ai/sdk` (1.25.0) clients with a local fake server. Now also records the SDK helper streams `chat.completions.stream()`, `responses.stream()` and `messages.stream()` (including `finalChatCompletion()` / `finalResponse()` / `finalMessage()` / `finalText()`), and strict replay returns helper-like streams.
 - Errors from the `openai` client are recorded with their class name (for example `RateLimitError`) instead of `Error`, and replayed errors keep that class name in `constructor.name`.

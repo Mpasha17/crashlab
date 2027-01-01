@@ -290,7 +290,7 @@ def _collect_findings(
 
 # --- rendering -----------------------------------------------------------------------------
 
-_STATUS_STYLE = {"running": "cyan", "ok": "green", "error": "bold red"}
+_STATUS_STYLE = {"running": "cyan", "ok": "green", "error": "bold red", "interrupted": "magenta"}
 _SEV_STYLE = {"error": "bold red", "critical": "bold red", "warn": "yellow", "info": "dim"}
 
 

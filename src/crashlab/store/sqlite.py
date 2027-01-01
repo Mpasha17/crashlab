@@ -307,6 +307,11 @@ class SQLiteIndex:
         params = ", ".join(f":{c}" for c in row)
         with closing(self._connect()) as conn, conn:
             conn.execute(f"INSERT OR REPLACE INTO steps ({cols}) VALUES ({params})", row)
+            conn.execute(
+                "UPDATE runs SET steps = MAX(steps, (SELECT COUNT(*) FROM steps WHERE run_id = ?)) "
+                "WHERE run_id = ?",
+                (row["run_id"], row["run_id"]),
+            )
 
     def insert_flag(self, run_id: str, flag: dict[str, Any]) -> None:
         with closing(self._connect()) as conn, conn:
@@ -367,10 +372,12 @@ class SQLiteIndex:
             # a run still recording (or whose process was killed) has its usage written
             # only at the end: count the steps it has stored so far
             for r in rows:
-                if r.get("status") == "running" and not r.get("steps"):
-                    r["steps"] = conn.execute(
+                if r.get("status") in ("running", "interrupted"):
+                    actual_steps = conn.execute(
                         "SELECT COUNT(*) FROM steps WHERE run_id = ?", (r["run_id"],)
                     ).fetchone()[0]
+                    if actual_steps > (r.get("steps") or 0):
+                        r["steps"] = actual_steps
             return rows
 
     def get_run_json(self, run_id: str) -> dict[str, Any] | None:

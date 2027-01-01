@@ -55,6 +55,28 @@ PLACEHOLDER_KEY = "crashlab-replay-offline"
 PLACEHOLDER_ENV = ("OPENAI_API_KEY", "ANTHROPIC_API_KEY")
 
 
+def _endpoint_change_hint(
+    recorded_attrs: dict[str, Any] | None, replay_attrs: dict[str, Any] | None
+) -> str:
+    """Explain when replay hit a different provider or endpoint than recorded."""
+    if not recorded_attrs or not replay_attrs:
+        return ""
+    changes: list[str] = []
+    for key in ("server.address", "gen_ai.provider.name"):
+        rec_v = recorded_attrs.get(key)
+        rep_v = replay_attrs.get(key)
+        if rec_v and rep_v and rec_v != rep_v:
+            changes.append(f"{key}: {rec_v!r} -> {rep_v!r}")
+    if not changes:
+        return ""
+    return (
+        f"hint: replay sent this request to a different provider/endpoint than recorded "
+        f"({', '.join(changes)}). Different providers or env vars can change prompt "
+        f"budgets or formatting; list non-secret provider/model env vars in "
+        f"@crashlab.agent(env=[...]) or match the recording environment."
+    )
+
+
 def _describe(step: Step) -> str:
     return f"{step.operation} {step.name!r}"
 
@@ -89,7 +111,12 @@ class Replayer:
     def source_for(self, pending: Any) -> Step | None:
         """The recorded step this call must reproduce (strict: always one, or raise)."""
         return self.match(
-            pending.idx, pending.operation, pending.name, pending.request, pending.request_hash
+            pending.idx,
+            pending.operation,
+            pending.name,
+            pending.request,
+            pending.request_hash,
+            attributes=getattr(pending, "attributes", None),
         )
 
     def tool_decision(self, pending: Any, side_effects: bool) -> tuple[str, Any]:
@@ -138,7 +165,14 @@ class Replayer:
         return err
 
     def match(
-        self, idx: int, operation: str, name: str, request: dict[str, Any], request_hash: str
+        self,
+        idx: int,
+        operation: str,
+        name: str,
+        request: dict[str, Any],
+        request_hash: str,
+        *,
+        attributes: dict[str, Any] | None = None,
     ) -> Step:
         """Return the recorded step for this call or raise :class:`DivergenceError`."""
         if self.divergence is not None:  # sticky: user code may have swallowed it
@@ -162,7 +196,9 @@ class Replayer:
                 "extra_step",
                 f"replay made {here}, but the recording has only {len(self.steps)} steps"
                 + (
-                    _UNFINISHED.format(n=len(self.steps)) if self.source.status == "running" else ""
+                    _UNFINISHED.format(n=len(self.steps))
+                    if self.source.status in ("running", "interrupted")
+                    else ""
                 ),
                 step_idx=idx,
                 actual=request,
@@ -182,6 +218,7 @@ class Replayer:
             fields, diff = diff_values(
                 src.request, actual, fromfile=f"recorded step {idx}", tofile=f"replay step {idx}"
             )
+            hint = _endpoint_change_hint(src.attributes, attributes)
             raise self._diverge(
                 "request",
                 f"{here}: request differs from the recording",
@@ -190,6 +227,7 @@ class Replayer:
                 actual=actual,
                 fields=fields or ["request_hash"],
                 diff=diff,
+                hint=hint,
             )
         with self._lock:
             self.consumed.add(idx)
@@ -223,7 +261,7 @@ class Replayer:
         src = self.source
         # a recording that never finished (process killed, or still running) has no
         # outcome to compare: every recorded step matched, what ran after is not compared
-        unfinished = src.status == "running"
+        unfinished = src.status in ("running", "interrupted")
         if unfinished:
             pass
         elif exc is not None and not isinstance(exc, DivergenceError):

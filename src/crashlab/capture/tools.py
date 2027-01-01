@@ -795,7 +795,11 @@ def tool(
     Works as ``@crashlab.tool`` or ``@crashlab.tool(...)`` on sync and async functions.
     """
 
-    def decorate(f: Callable[..., Any]) -> Callable[..., Any]:
+    def decorate(f: Any) -> Any:
+        if isinstance(f, classmethod):
+            return classmethod(decorate(f.__func__))
+        if isinstance(f, staticmethod):
+            return staticmethod(decorate(f.__func__))
         spec = ToolSpec(
             name=name or f.__name__,
             side_effects=bool(side_effects or side_effect),

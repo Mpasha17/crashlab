@@ -6,6 +6,7 @@ Everything is redacted (see :mod:`crashlab.store.redact`) before it is written.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -17,7 +18,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from ..models import Diagnosis, Finding, Run, Step
+from ..models import Diagnosis, Finding, Run, Step, Usage
 from .cassette import CassetteWriter, read_cassette, step_to_line
 from .redact import get_redactor
 from .sqlite import SQLiteIndex, StoreError
@@ -70,6 +71,55 @@ def norm_tag(value: str) -> str:
 # generated ids are 26-char ULIDs; tests and older tools use short names. Letters, digits,
 # ".", "_" and "-", starting with a letter or digit (so never "." / ".." / "-x").
 _SAFE_RUN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
+
+
+def _pid_alive(pid: int) -> bool:
+    """True if process ``pid`` still exists (conservatively True on Windows/permission errors)."""
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        return True
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def _usage_from_steps(steps: list[Step]) -> Usage:
+    """Recompute run usage counters from recorded steps (for unfinished/interrupted runs)."""
+    u = Usage()
+    cost_unknown = False
+    for step in steps:
+        u.steps += 1
+        if step.operation == "chat":
+            u.llm_calls += 1
+            cost = step.attributes.get("crashlab.usage.cost_usd")
+            if cost is None:
+                cost_unknown = True
+            else:
+                u.cost_usd = round((u.cost_usd or 0.0) + float(cost), 8)
+            if cost_unknown:
+                u.cost_usd = None
+            inp = int(step.attributes.get("gen_ai.usage.input_tokens") or 0)
+            out = int(step.attributes.get("gen_ai.usage.output_tokens") or 0)
+            total = step.attributes.get("crashlab.usage.total_tokens")
+            u.input_tokens += inp
+            u.output_tokens += out
+            u.total_tokens += int(total) if total is not None else inp + out
+        elif step.operation == "embeddings":
+            inp = int(step.attributes.get("gen_ai.usage.input_tokens") or 0)
+            u.input_tokens += inp
+            u.total_tokens += int(step.attributes.get("crashlab.usage.total_tokens") or inp)
+        elif step.operation == "execute_tool":
+            u.tool_calls += 1
+        if step.error is not None:
+            u.errors += 1
+    return u
 
 
 def crashlab_dir() -> Path:
@@ -152,6 +202,26 @@ class Store:
         return Diagnosis.model_validate(data) if data is not None else None
 
     # reading -------------------------------------------------------------------------
+    def _reconcile_unfinished(self, run: Run, *, persist: bool = True) -> bool:
+        """Sync usage.steps with cassette steps and mark stale running runs interrupted."""
+        changed = False
+        if run.status == "running":
+            pid = (run.env or {}).get("pid")
+            if isinstance(pid, int) and not isinstance(pid, bool) and not _pid_alive(pid):
+                run.status = "interrupted"
+                changed = True
+        if (
+            run.status in ("running", "interrupted")
+            and run.steps
+            and run.usage.steps != len(run.steps)
+        ):
+            run.usage = _usage_from_steps(run.steps)
+            changed = True
+        if changed and persist:
+            with contextlib.suppress(OSError):
+                self._write_run(run)
+        return changed
+
     def list_runs(
         self,
         limit: int | None = 20,
@@ -161,7 +231,27 @@ class Store:
         trace: str | None = None,
         tag: str | None = None,
     ) -> list[dict[str, Any]]:
-        return self.index.list_runs(limit=limit, name=name, flagged=flagged, trace=trace, tag=tag)
+        rows = self.index.list_runs(limit=limit, name=name, flagged=flagged, trace=trace, tag=tag)
+        reconciled = False
+        for row in rows:
+            if row.get("status") != "running":
+                continue
+            try:
+                data = json.loads(row["run_json"]) if row.get("run_json") else None
+            except (TypeError, ValueError):
+                data = None
+            pid = ((data or {}).get("env") or {}).get("pid")
+            if isinstance(pid, int) and not isinstance(pid, bool) and not _pid_alive(pid):
+                try:
+                    self.load_run(row["run_id"])
+                    reconciled = True
+                except Exception:
+                    pass
+        if reconciled:
+            rows = self.index.list_runs(
+                limit=limit, name=name, flagged=flagged, trace=trace, tag=tag
+            )
+        return rows
 
     def child_runs(self, run_id: str) -> list[dict[str, Any]]:
         """Index rows of the runs linked to ``run_id`` as their parent, oldest first."""
@@ -188,6 +278,7 @@ class Store:
             data = json.loads((self.run_dir(run_id) / "run.json").read_text("utf-8"))
         run = Run.model_validate(data)
         run.steps = read_cassette(self.cassette_path(run_id))
+        self._reconcile_unfinished(run, persist=True)
         return run
 
     def _load_meta(self, run_id: str) -> Run:

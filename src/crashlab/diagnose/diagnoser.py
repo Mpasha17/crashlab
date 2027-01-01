@@ -122,6 +122,62 @@ def _requote(text: str) -> str:
     return "".join(out)
 
 
+_LITELLM_KEY_ENVS: dict[str, tuple[str, ...]] = {
+    "groq/": ("GROQ_API_KEY",),
+    "gemini/": ("GEMINI_API_KEY", "GOOGLE_API_KEY"),
+    "openrouter/": ("OPENROUTER_API_KEY",),
+    "anthropic/": ("ANTHROPIC_API_KEY",),
+    "xai/": ("XAI_API_KEY",),
+    "mistral/": ("MISTRAL_API_KEY",),
+    "deepseek/": ("DEEPSEEK_API_KEY",),
+    "together_ai/": ("TOGETHER_API_KEY", "TOGETHERAI_API_KEY"),
+    "cohere/": ("COHERE_API_KEY",),
+    "fireworks_ai/": ("FIREWORKS_API_KEY",),
+    "huggingface/": ("HUGGINGFACE_API_KEY", "HF_TOKEN"),
+    "ollama/": (),
+    "ollama_chat/": (),
+}
+
+
+def missing_diagnoser_config(
+    model: str | None = None,
+    base_url: str | None = None,
+    api_key: str | None = None,
+) -> str | None:
+    """Return a short reason when no diagnoser model or API key is configured, else None."""
+    eff_model = model or os.environ.get(ENV_MODEL)
+    if not eff_model:
+        return "no diagnoser model configured"
+    eff_base = base_url or os.environ.get(ENV_BASE_URL)
+    eff_key = api_key or os.environ.get(ENV_API_KEY)
+    if eff_base or eff_key:
+        return None
+    api = _api_of(eff_model, eff_base)
+    if api == "openai":
+        if not os.environ.get("OPENAI_API_KEY"):
+            return (
+                f"no API key configured for {eff_model!r} (set $OPENAI_API_KEY or ${ENV_API_KEY})"
+            )
+        return None
+    if api == "anthropic":
+        if not os.environ.get("ANTHROPIC_API_KEY"):
+            return (
+                f"no API key configured for {eff_model!r} "
+                f"(set $ANTHROPIC_API_KEY or ${ENV_API_KEY})"
+            )
+        return None
+    if api == "litellm":
+        for prefix, env_vars in _LITELLM_KEY_ENVS.items():
+            if eff_model.startswith(prefix):
+                if env_vars and not any(os.environ.get(v) for v in env_vars):
+                    needed = " or ".join(f"${v}" for v in env_vars)
+                    return (
+                        f"no API key configured for {eff_model!r} (set {needed} or ${ENV_API_KEY})"
+                    )
+                return None
+    return None
+
+
 def _api_of(model: str, base_url: str | None) -> str:
     if base_url:
         return "openai"

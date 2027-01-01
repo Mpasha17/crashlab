@@ -17,6 +17,39 @@ def _safe_jsonable(value: Any) -> Any:
         return f"<unrecordable {type(value).__qualname__}: {type(exc).__name__}>"
 
 
+def _is_bound_receiver(fn: Callable[..., Any], obj: Any) -> bool:
+    """True when ``obj`` is the ``self``/``cls`` receiver of a method ``fn``.
+
+    Handles methods whose first parameter is not literally named ``self``/``cls`` (e.g.
+    ``def run(this, ...)`` or ``def run(*args, **kwargs)``) and wrappers where
+    ``inspect.signature`` fails, without ever dropping a normal positional argument.
+    """
+    if obj is None or isinstance(obj, (str, bytes, int, float, bool, list, dict, tuple, set)):
+        return False
+    name = getattr(fn, "__name__", None)
+    qualname = getattr(fn, "__qualname__", "") or ""
+    if not name or "." not in qualname:
+        return False
+    owner = obj if isinstance(obj, type) else type(obj)
+    try:
+        attr = inspect.getattr_static(owner, name)
+    except AttributeError:
+        return False
+    if isinstance(attr, classmethod):
+        attr = attr.__func__
+    if isinstance(attr, staticmethod):
+        return False
+    target = inspect.unwrap(fn)
+    cur = attr
+    seen: set[int] = set()
+    while cur is not None and id(cur) not in seen:
+        seen.add(id(cur))
+        if cur is fn or cur is target:
+            return True
+        cur = getattr(cur, "__wrapped__", None)
+    return False
+
+
 def bind_arguments(
     fn: Callable[..., Any],
     args: tuple,
@@ -25,14 +58,15 @@ def bind_arguments(
     skip_value: Callable[[Any], bool] | None = None,
 ) -> dict[str, Any]:
     """Map a call's positional/keyword args to parameter names (JSON-able). Parameters
-    named in ``ignore``, or whose value ``skip_value`` accepts, are left out."""
+    named in ``ignore``, bound ``self``/``cls`` receivers, or values ``skip_value`` accepts,
+    are left out."""
     try:
         sig = inspect.signature(fn)
         try:
             bound = sig.bind(*args, **kwargs)
         except TypeError:
-            # a staticmethod whose __signature__ still lists `self` (smolagents' @tool
-            # sets one on SimpleTool.forward): bind without it
+            # a staticmethod or bound method whose __signature__ still lists `self`
+            # (smolagents' @tool sets one on SimpleTool.forward): bind without it
             params = list(sig.parameters.values())
             if not params or params[0].name not in ("self", "cls"):
                 raise
@@ -40,9 +74,15 @@ def bind_arguments(
             bound = sig.bind(*args, **kwargs)
         bound.apply_defaults()
     except (TypeError, ValueError):
-        return {"args": _safe_jsonable(list(args)), "kwargs": _safe_jsonable(kwargs)}
+        pos = list(args)
+        if pos and _is_bound_receiver(fn, pos[0]):
+            pos = pos[1:]
+        return {"args": _safe_jsonable(pos), "kwargs": _safe_jsonable(kwargs)}
     out: dict[str, Any] = {}
+    first = True
     for name, value in bound.arguments.items():
+        was_first = first
+        first = False
         if name in ("self", "cls") or name in ignore:
             continue
         param = sig.parameters[name]
@@ -50,7 +90,12 @@ def bind_arguments(
             out.update({k: _safe_jsonable(v) for k, v in value.items()
                         if k not in ignore and not (skip_value and skip_value(v))})  # fmt: skip
         elif param.kind is inspect.Parameter.VAR_POSITIONAL:
-            out[name] = _safe_jsonable([v for v in value if not (skip_value and skip_value(v))])
+            items = list(value)
+            if was_first and items and _is_bound_receiver(fn, items[0]):
+                items = items[1:]
+            out[name] = _safe_jsonable([v for v in items if not (skip_value and skip_value(v))])
+        elif was_first and _is_bound_receiver(fn, value):
+            continue
         elif not (skip_value and skip_value(value)):
             out[name] = _safe_jsonable(value)
     return out

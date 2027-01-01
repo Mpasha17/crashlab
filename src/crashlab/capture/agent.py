@@ -174,6 +174,7 @@ def _env() -> dict[str, Any]:
         "python": platform.python_version(),
         "platform": sys.platform,
         "crashlab": __version__,
+        "pid": os.getpid(),
     }
     for pkg in ("openai", "anthropic", "litellm", "pydantic"):
         mod = sys.modules.get(pkg)
