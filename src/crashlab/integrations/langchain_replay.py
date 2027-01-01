@@ -304,6 +304,24 @@ def _patch_streaming_subclasses(base: type) -> None:
                 _patch(cls, name, _STREAM_PATCHERS[(base, name)])
 
 
+_SUBCLASS_PATCHERS: list[tuple[type, str, Any]] = []
+
+
+def _patch_other_subclasses() -> None:
+    """Non-chat LLMs and custom tools implement generation / execution on subclasses."""
+    for base, name, make in _SUBCLASS_PATCHERS:
+        todo = [base]
+        seen: set[type] = set()
+        while todo:
+            cls = todo.pop()
+            if cls in seen:
+                continue
+            seen.add(cls)
+            todo.extend(cls.__subclasses__())
+            if name in vars(cls):
+                _patch(cls, name, make)
+
+
 def install_replay_hooks() -> bool:
     """Patch LangChain's model / tool call sites so replay can serve recorded outputs.
 
@@ -316,6 +334,7 @@ def install_replay_hooks() -> bool:
         return False
     if _PATCHED:
         _patch_streaming_subclasses(BaseChatModel)  # subclasses imported since last time
+        _patch_other_subclasses()
         return True
 
     def gen(orig: Any) -> Any:
@@ -454,25 +473,13 @@ def install_replay_hooks() -> bool:
     try:
         from langchain_core.language_models.llms import BaseLLM
 
-        _patch(BaseLLM, "_generate", llm_gen)
-        _patch(BaseLLM, "_agenerate", allm_gen)
+        _SUBCLASS_PATCHERS.append((BaseLLM, "_generate", llm_gen))
+        _SUBCLASS_PATCHERS.append((BaseLLM, "_agenerate", allm_gen))
     except ImportError:
         pass
-    _patch(BaseTool, "_run", tool_run)
-    _patch(BaseTool, "_arun", atool_run)
-    # StructuredTool / Tool override _run, so patch those overrides too
-    for mod, cls_name in (
-        ("langchain_core.tools.structured", "StructuredTool"),
-        ("langchain_core.tools.simple", "Tool"),
-    ):
-        try:
-            cls = getattr(__import__(mod, fromlist=[cls_name]), cls_name)
-        except (ImportError, AttributeError):
-            continue
-        if "_run" in vars(cls):
-            _patch(cls, "_run", tool_run)
-        if "_arun" in vars(cls):
-            _patch(cls, "_arun", atool_run)
+    _SUBCLASS_PATCHERS.append((BaseTool, "_run", tool_run))
+    _SUBCLASS_PATCHERS.append((BaseTool, "_arun", atool_run))
+    _patch_other_subclasses()
     return True
 
 
@@ -480,6 +487,7 @@ def uninstall_replay_hooks() -> None:
     for (cls, name), orig in list(_PATCHED.items()):
         setattr(cls, name, orig)
     _PATCHED.clear()
+    _SUBCLASS_PATCHERS.clear()
 
 
 # ---------------------------------------------------------------------------

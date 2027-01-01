@@ -213,8 +213,38 @@ def _tools(invocation_params: Any) -> list[Any]:
         return to_jsonable(tools) or []
 
 
+def _message_usage(response: Any) -> dict[str, int] | None:
+    """Sum the standard AIMessage.usage_metadata values, when present."""
+    found = False
+    inp = out = total = 0
+    gens = getattr(response, "generations", None) or []
+    for row in gens:
+        for gen in row if isinstance(row, list) else [row]:
+            usage = getattr(getattr(gen, "message", None), "usage_metadata", None)
+            if isinstance(usage, dict):
+                found = True
+                a = int(usage.get("input_tokens") or 0)
+                b = int(usage.get("output_tokens") or 0)
+                inp += a
+                out += b
+                t = usage.get("total_tokens")
+                total += int(t) if t is not None else a + b
+    if not found:
+        return None
+    return {"input_tokens": inp, "output_tokens": out, "total_tokens": total}
+
+
 def _usage(response: Any) -> dict[str, Any]:
     out = getattr(response, "llm_output", None) or {}
+    legacy = (out.get("token_usage") or out.get("usage")) if isinstance(out, dict) else None
+    if not legacy:
+        message_usage = _message_usage(response)
+        if message_usage is not None:
+            return {
+                "gen_ai.usage.input_tokens": message_usage["input_tokens"],
+                "gen_ai.usage.output_tokens": message_usage["output_tokens"],
+                "crashlab.usage.total_tokens": message_usage["total_tokens"],
+            }
     if not isinstance(out, dict):
         return {}
     usage = out.get("token_usage") or out.get("usage") or {}
@@ -307,6 +337,10 @@ def _normalize_llm_response(response: Any, model: str) -> dict[str, Any]:
         raw = usage.get("token_usage") or usage.get("usage")
         if isinstance(raw, dict):
             out["usage"] = to_jsonable(raw)
+    if "usage" not in out:
+        message_usage = _message_usage(response)
+        if message_usage is not None:
+            out["usage"] = message_usage
     return out
 
 
@@ -422,11 +456,12 @@ class CrashlabCallbackHandler(_handler_base()):
         if ctx is None:
             return
         register_pending(run_id, self)
-        if kind == "llm":
+        if kind in ("llm", "tool"):
             try:
                 from .langchain_replay import install_replay_hooks, note_llm_start
 
-                note_llm_start(run_id)
+                if kind == "llm":
+                    note_llm_start(run_id)
                 install_replay_hooks()
             except Exception:  # replay support is optional; recording still works
                 pass

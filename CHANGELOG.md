@@ -26,6 +26,7 @@
 - Added `crashlab.integrations.wrap_langgraph` (alias `wrap_langchain`), `instrument_langchain` / `uninstrument_langchain` and `crashlab_callback()`. They attach the existing `CrashlabCallbackHandler` to `invoke` / `ainvoke` / `stream` / `astream`, or to every LangChain call in the process.
 - The handler now stores LangChain nesting on each chat and tool step: `crashlab.langchain.run_id`, `parent_run_id`, the LangGraph `node`, the surrounding `chain` names and the graph step. It also labels async runs (`ainvoke` / `astream`) with the LangGraph node, which used to be lost, and no longer logs `ContextVar ... was created in a different Context` errors when async nodes end.
 - Strict replay: runs recorded through the handler now replay offline. Recorded model outputs (including tool calls) and tool results are served without calling the model or tool, and a changed request raises `DivergenceError`. Before, replay called the model again.
+- Token usage is also read from `AIMessage.usage_metadata`, which chat models use when they leave `llm_output` empty.
 - New optional extra `langchain` (`langchain-core>=0.3`). See `docs/langchain.md`.
 
 ### TypeScript SDK

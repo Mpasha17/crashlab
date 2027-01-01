@@ -89,8 +89,8 @@ before.
 
 ## Limits
 
-- Replay serves chat models, non-chat LLMs and LangChain tools (`@tool`,
-  `StructuredTool`, `Tool`). Retrievers, and tools that are plain callables rather than
+- Replay serves chat models, non-chat LLMs and LangChain tools including custom
+  `BaseTool` subclasses. Retrievers, and tools that are plain callables rather than
   LangChain tools, run live on replay.
 - A streamed reply is replayed as one chunk with the full recorded text and tool calls.
 - A tool result is replayed as the recorded JSON value. If the tool returned a

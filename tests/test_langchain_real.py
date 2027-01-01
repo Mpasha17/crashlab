@@ -247,3 +247,39 @@ def test_chat_model_token_usage_is_recorded():
         llm.invoke("hi", config={"callbacks": [handler]})
     step = crashlab.load(run.run_id).steps[0]
     assert step.response["messages"][0]["parts"][0]["content"] == "ok"
+    assert step.attributes["gen_ai.usage.input_tokens"] == 4
+    assert step.attributes["gen_ai.usage.output_tokens"] == 2
+    assert step.attributes["crashlab.usage.total_tokens"] == 6
+    assert step.response["usage"]["total_tokens"] == 6
+
+
+def test_non_chat_llm_and_custom_tool_replay():
+    from langchain_core.language_models.fake import FakeListLLM
+    from langchain_core.tools import BaseTool
+
+    calls = []
+
+    class MyTool(BaseTool):
+        name: str = "custom"
+        description: str = "custom tool"
+
+        def _run(self, text: str) -> str:
+            calls.append("tool")
+            return text.upper()
+
+    llm = FakeListLLM(responses=["completion"])
+    my_tool = MyTool()
+
+    def go() -> None:
+        with crashlab.record("lc-plain") as run:
+            a = wrap_langgraph(llm).invoke("hello")
+            b = wrap_langgraph(my_tool).invoke({"text": "abc"})
+            run.output = [a, b]
+
+    go()
+    src = crashlab.load("last")
+    assert [s.operation for s in src.steps] == ["chat", "execute_tool"]
+    replayed = crashlab.replay(src, fn=go)
+    assert replayed.status == "ok"
+    assert [s.source for s in replayed.steps] == ["cassette", "cassette"]
+    assert calls == ["tool"]
