@@ -96,6 +96,10 @@ before.
 - A tool result is replayed as the recorded JSON value. If the tool returned a
   `ToolMessage`, replay returns its content.
 - In a fork, calls from the fork step on run live, as usual.
+- On older LangGraph versions, such as langgraph 1.2 with langchain-core 1.7 on
+  Python 3.10, callbacks are not automatically passed to calls inside async nodes.
+  Give the node a `config: RunnableConfig` parameter and pass it on to the model or
+  tool, or use `instrument_langchain()`.
 - Verified with `langchain-core` 1.9.8 and `langgraph` 1.3.6, using
   `FakeListChatModel`, `GenericFakeChatModel` and a small `StateGraph`.
 

@@ -16,6 +16,8 @@ lc_messages = pytest.importorskip("langchain_core.messages")
 fake = pytest.importorskip("langchain_core.language_models.fake_chat_models")
 lc_tools = pytest.importorskip("langchain_core.tools")
 
+from langchain_core.runnables import RunnableConfig  # noqa: E402
+
 from crashlab.integrations import (  # noqa: E402
     crashlab_callback,
     instrument_langchain,
@@ -60,9 +62,11 @@ def _graph(key: str = "a", reply: str = "done", asynchronous: bool = False) -> A
         MODEL_CALLS["n"] += 1
         return {"messages": [llm.invoke(state["messages"])]}
 
-    async def aagent(state: State) -> dict:
+    async def aagent(state: State, config: RunnableConfig) -> dict:
+        # Forward the config explicitly: older LangGraph versions (used on Python 3.10)
+        # do not propagate callbacks to calls inside async nodes.
         MODEL_CALLS["n"] += 1
-        return {"messages": [await llm.ainvoke(state["messages"])]}
+        return {"messages": [await llm.ainvoke(state["messages"], config=config)]}
 
     def route(state: State) -> str:
         return "tools" if state["messages"][-1].tool_calls else graph_mod.END
