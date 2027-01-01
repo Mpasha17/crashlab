@@ -53,11 +53,13 @@ __all__ = [
     "OpenAIAgentsAdapter",
     "OpenAIAgentsTracingProcessor",
     "PydanticAIAdapter",
+    "crashlab_callback",
     "crashlab_step_callback",
     "crashlab_tracing_processor",
     "frameworks",
     "frameworks_extra",
     "instrument",
+    "instrument_langchain",
     "instrument_openai_agents",
     "instrumented",
     "langchain",
@@ -72,6 +74,8 @@ __all__ = [
     "wrap_pipeline",
     "wrap_pydantic_ai_agent",
     "wrap_query_engine",
+    "wrap_langchain",
+    "wrap_langgraph",
     "wrap_openai_agent",
     "wrap_openai_runner",
     "wrap_smolagent",
@@ -91,4 +95,16 @@ def __getattr__(name: str) -> Any:
 
         globals()[name] = cls
         return cls
+    if name in {
+        "crashlab_callback",
+        "wrap_langgraph",
+        "wrap_langchain",
+        "instrument_langchain",
+        "uninstrument_langchain",
+    }:
+        from crashlab.integrations import langchain
+
+        value = getattr(langchain, name)
+        globals()[name] = value
+        return value
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

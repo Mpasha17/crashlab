@@ -30,7 +30,7 @@ from typing import Any
 
 from ..capture._steps import begin_step
 from ..capture.normalize import to_jsonable
-from ..context import agent_scope, current
+from ..context import AGENT_ATTR, agent_scope, current, current_agent
 from ..models import utcnow
 
 _GENERIC_CHAINS = frozenset(
@@ -355,10 +355,31 @@ def _tool_result(output: Any) -> Any:
     return to_jsonable(output)
 
 
+# LangChain run_id -> handler that saw its *_start, so the replay hooks (which get the
+# run manager) can rebuild the exact request the handler would record.
+_PENDING_OWNERS: dict[str, Any] = {}
+# LangChain run_ids whose step the replay hook already wrote (served from the cassette).
+_SERVED: set[str] = set()
+
+
+def register_pending(run_id: Any, handler: Any) -> None:
+    if len(_PENDING_OWNERS) > 10000:  # starts whose end never came (e.g. cancelled)
+        _PENDING_OWNERS.clear()
+    _PENDING_OWNERS[str(run_id)] = handler
+
+
+def crashlab_callback(**kwargs: Any) -> CrashlabCallbackHandler:
+    """A :class:`CrashlabCallbackHandler` (pass it in ``config={"callbacks": [...]}``)."""
+    return CrashlabCallbackHandler(**kwargs)
+
+
 class CrashlabCallbackHandler(_handler_base()):
     """LangChain / LangGraph callback handler that records into the active crashlab run."""
 
     name = "crashlab"
+    # Run sync callbacks in the caller's context (not a thread-pool copy), so the
+    # agent_scope opened for a LangGraph node is visible to async calls (ainvoke).
+    run_inline = True
 
     def __init__(self, **kwargs: Any) -> None:
         base = _handler_base()
@@ -369,6 +390,8 @@ class CrashlabCallbackHandler(_handler_base()):
                 super().__init__()
         self._pending: dict[str, dict[str, Any]] = {}
         self._scopes: dict[str, Any] = {}
+        # chain / graph-node runs: run_id -> {parent, label, node, name}
+        self._chains: dict[str, dict[str, Any]] = {}
 
     def _key(self, run_id: Any) -> str:
         return str(run_id)
@@ -376,19 +399,37 @@ class CrashlabCallbackHandler(_handler_base()):
     def _open_scope(self, run_id: Any, label: str) -> None:
         key = self._key(run_id)
         self._close_scope(run_id)
+        previous = current_agent()
         cm = agent_scope(label)
         cm.__enter__()
-        self._scopes[key] = cm
+        self._scopes[key] = (cm, previous)
 
     def _close_scope(self, run_id: Any) -> None:
-        cm = self._scopes.pop(self._key(run_id), None)
-        if cm is not None:
-            cm.__exit__(None, None, None)
+        entry = self._scopes.pop(self._key(run_id), None)
+        if entry is not None:
+            cm, previous = entry
+            try:
+                cm.__exit__(None, None, None)
+            except ValueError:
+                # async LangGraph can end a node in a copied context, where the
+                # scope's token cannot be reset; restore the previous label instead
+                from ..context import _current_agent
+
+                _current_agent.set(previous)
 
     def _remember(self, run_id: Any, kind: str, **data: Any) -> None:
         ctx = _ctx()
         if ctx is None:
             return
+        register_pending(run_id, self)
+        if kind == "llm":
+            try:
+                from .langchain_replay import install_replay_hooks, note_llm_start
+
+                note_llm_start(run_id)
+                install_replay_hooks()
+            except Exception:  # replay support is optional; recording still works
+                pass
         payload = {
             "kind": kind,
             "last_idx": _last_idx(ctx),
@@ -409,6 +450,22 @@ class CrashlabCallbackHandler(_handler_base()):
     def _skip(self, ctx: Any, pending: dict[str, Any], operation: str) -> bool:
         return bool(_new_ops(ctx, pending["last_idx"], operation))
 
+    def _served(self, run_id: Any) -> bool:
+        _PENDING_OWNERS.pop(self._key(run_id), None)
+        if self._key(run_id) in _SERVED:
+            _SERVED.discard(self._key(run_id))
+            return True
+        return False
+
+    @staticmethod
+    def _attrs(base: dict[str, Any], pending: dict[str, Any]) -> dict[str, Any]:
+        lc = pending.get("lc") or {}
+        attrs = {**base, **lc}
+        node = lc.get("crashlab.langchain.node")
+        if node and current_agent() is None:
+            attrs[AGENT_ATTR] = node
+        return attrs
+
     def on_chat_model_start(
         self,
         serialized: Any,
@@ -426,6 +483,7 @@ class CrashlabCallbackHandler(_handler_base()):
             messages=_flatten_messages(messages),
             serialized=serialized,
             invocation_params=kwargs.get("invocation_params"),
+            lc=self._lc_meta(run_id, parent_run_id, metadata),
         )
 
     def on_llm_start(
@@ -447,6 +505,7 @@ class CrashlabCallbackHandler(_handler_base()):
             prompts=list(prompts or []),
             serialized=serialized,
             invocation_params=kwargs.get("invocation_params"),
+            lc=self._lc_meta(run_id, parent_run_id, metadata),
         )
 
     def on_llm_end(
@@ -459,6 +518,8 @@ class CrashlabCallbackHandler(_handler_base()):
     ) -> None:
         pending = self._take(run_id, "llm")
         ctx = _ctx()
+        if self._served(run_id):
+            return
         if pending is None or ctx is None or self._skip(ctx, pending, "chat"):
             return
         inv = pending.get("invocation_params")
@@ -484,11 +545,14 @@ class CrashlabCallbackHandler(_handler_base()):
             "chat",
             model,
             request,
-            attributes={
-                "gen_ai.request.model": model,
-                "gen_ai.provider.name": "langchain",
-                "crashlab.api": "langchain.callback",
-            },
+            attributes=self._attrs(
+                {
+                    "gen_ai.request.model": model,
+                    "gen_ai.provider.name": "langchain",
+                    "crashlab.api": "langchain.callback",
+                },
+                pending,
+            ),
         )
         if step is None:
             return
@@ -507,6 +571,8 @@ class CrashlabCallbackHandler(_handler_base()):
     ) -> None:
         pending = self._take(run_id, "llm")
         ctx = _ctx()
+        if self._served(run_id):
+            return
         if pending is None or ctx is None or self._skip(ctx, pending, "chat"):
             return
         inv = pending.get("invocation_params")
@@ -532,11 +598,14 @@ class CrashlabCallbackHandler(_handler_base()):
             "chat",
             model,
             request,
-            attributes={
-                "gen_ai.request.model": model,
-                "gen_ai.provider.name": "langchain",
-                "crashlab.api": "langchain.callback",
-            },
+            attributes=self._attrs(
+                {
+                    "gen_ai.request.model": model,
+                    "gen_ai.provider.name": "langchain",
+                    "crashlab.api": "langchain.callback",
+                },
+                pending,
+            ),
         )
         if step is None:
             return
@@ -563,6 +632,7 @@ class CrashlabCallbackHandler(_handler_base()):
             name=name,
             args=_tool_args(input_str, inputs),
             serialized=serialized,
+            lc=self._lc_meta(run_id, parent_run_id, metadata),
         )
 
     def on_tool_end(
@@ -575,6 +645,8 @@ class CrashlabCallbackHandler(_handler_base()):
     ) -> None:
         pending = self._take(run_id, "tool")
         ctx = _ctx()
+        if self._served(run_id):
+            return
         if pending is None or ctx is None or self._skip(ctx, pending, "execute_tool"):
             return
         name = pending.get("name") or "tool"
@@ -583,11 +655,14 @@ class CrashlabCallbackHandler(_handler_base()):
             "execute_tool",
             name,
             {"args": args},
-            attributes={
-                "gen_ai.tool.name": name,
-                "gen_ai.tool.type": "function",
-                "crashlab.api": "langchain.callback",
-            },
+            attributes=self._attrs(
+                {
+                    "gen_ai.tool.name": name,
+                    "gen_ai.tool.type": "function",
+                    "crashlab.api": "langchain.callback",
+                },
+                pending,
+            ),
             hash_input={"tool": name, "args": args},
         )
         if step is None:
@@ -606,6 +681,8 @@ class CrashlabCallbackHandler(_handler_base()):
     ) -> None:
         pending = self._take(run_id, "tool")
         ctx = _ctx()
+        if self._served(run_id):
+            return
         if pending is None or ctx is None or self._skip(ctx, pending, "execute_tool"):
             return
         name = pending.get("name") or "tool"
@@ -614,11 +691,14 @@ class CrashlabCallbackHandler(_handler_base()):
             "execute_tool",
             name,
             {"args": args},
-            attributes={
-                "gen_ai.tool.name": name,
-                "gen_ai.tool.type": "function",
-                "crashlab.api": "langchain.callback",
-            },
+            attributes=self._attrs(
+                {
+                    "gen_ai.tool.name": name,
+                    "gen_ai.tool.type": "function",
+                    "crashlab.api": "langchain.callback",
+                },
+                pending,
+            ),
             hash_input={"tool": name, "args": args},
         )
         if step is None:
@@ -639,6 +719,17 @@ class CrashlabCallbackHandler(_handler_base()):
         **kwargs: Any,
     ) -> None:
         label = _chain_label(serialized, metadata, kwargs.get("name"), kwargs)
+        meta = metadata if isinstance(metadata, dict) else {}
+        node = meta.get("langgraph_node")
+        cname = kwargs.get("name")
+        if not cname and isinstance(serialized, dict):
+            cname = serialized.get("name")
+        self._chains[self._key(run_id)] = {
+            "parent": str(parent_run_id) if parent_run_id is not None else None,
+            "label": label,
+            "node": node if isinstance(node, str) and node else None,
+            "name": cname if isinstance(cname, str) else None,
+        }
         if label:
             self._open_scope(run_id, label)
 
@@ -650,6 +741,7 @@ class CrashlabCallbackHandler(_handler_base()):
         parent_run_id: Any = None,
         **kwargs: Any,
     ) -> None:
+        self._chains.pop(self._key(run_id), None)
         self._close_scope(run_id)
 
     def on_chain_error(
@@ -660,7 +752,54 @@ class CrashlabCallbackHandler(_handler_base()):
         parent_run_id: Any = None,
         **kwargs: Any,
     ) -> None:
+        self._chains.pop(self._key(run_id), None)
         self._close_scope(run_id)
 
+    # -- LangChain run tree ----------------------------------------------------------
 
-__all__ = ["CrashlabCallbackHandler"]
+    def _lc_meta(self, run_id: Any, parent_run_id: Any, metadata: Any) -> dict[str, Any]:
+        """Nesting metadata: this call's run_id / parent_run_id, the LangGraph node and
+        the chain boundaries (named ancestors, outermost first) it ran inside."""
+        meta = metadata if isinstance(metadata, dict) else {}
+        out: dict[str, Any] = {"crashlab.langchain.run_id": str(run_id)}
+        if parent_run_id is not None:
+            out["crashlab.langchain.parent_run_id"] = str(parent_run_id)
+        node = meta.get("langgraph_node")
+        chain: list[str] = []
+        key = str(parent_run_id) if parent_run_id is not None else None
+        seen: set[str] = set()
+        while key is not None and key in self._chains and key not in seen:
+            seen.add(key)
+            info = self._chains[key]
+            if not node and info.get("node"):
+                node = info["node"]
+            if info.get("label"):
+                chain.append(info["label"])
+            key = info.get("parent")
+        if isinstance(node, str) and node:
+            out["crashlab.langchain.node"] = node
+        if chain:
+            out["crashlab.langchain.chain"] = "/".join(reversed(chain))
+        step = meta.get("langgraph_step")
+        if isinstance(step, int):
+            out["crashlab.langchain.graph_step"] = step
+        return out
+
+
+def __getattr__(name: str) -> Any:
+    if name in {
+        "wrap_langgraph",
+        "wrap_langchain",
+        "instrument_langchain",
+        "uninstrument_langchain",
+        "LangChainCrashlabWrapper",
+    }:
+        from . import langchain_replay
+
+        value = getattr(langchain_replay, name)
+        globals()[name] = value
+        return value
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+__all__ = ["CrashlabCallbackHandler", "crashlab_callback"]

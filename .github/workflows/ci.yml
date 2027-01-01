@@ -39,8 +39,8 @@ jobs:
       - name: Test without provider SDKs
         run: python -m pytest
       - name: Install provider extras
-        run: python -m pip install -e ".[dev,openai,anthropic,litellm]"
-      - name: Test with openai, anthropic and litellm installed
+        run: python -m pip install -e ".[dev,openai,anthropic,litellm]" langchain-core langgraph
+      - name: Test with openai, anthropic, litellm, langchain-core and langgraph installed
         env:
           LITELLM_LOCAL_MODEL_COST_MAP: "True"
         run: python -m pytest

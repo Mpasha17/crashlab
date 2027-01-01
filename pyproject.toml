@@ -48,6 +48,7 @@ anthropic = ["anthropic>=0.30"]
 # mcp: litellm 1.106 imports it whenever tools= is passed but only lists it in its
 # proxy/mcp extras (ModuleNotFoundError: mcp otherwise)
 litellm = ["litellm>=1.40", "mcp>=1.0"]
+langchain = ["langchain-core>=0.3"]  # LangChain / LangGraph callback adapter
 yaml = ["pyyaml>=6"]  # YAML patch files for `crashlab fork --patch fix.yaml`
 pytest = ["pytest>=8"]  # to run `crashlab export-test` output; not a hard dependency
 dev = [

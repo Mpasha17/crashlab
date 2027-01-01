@@ -672,6 +672,7 @@ Samples are small and the intervals are wide; details, all CIs and caveats in
 | MCP server for coding agents | [docs/mcp-server.md](https://github.com/Mpasha17/crashlab/blob/main/docs/mcp-server.md) |
 | Importing traces | [docs/importing-traces.md](https://github.com/Mpasha17/crashlab/blob/main/docs/importing-traces.md) |
 | Framework integrations | [docs/integrations.md](https://github.com/Mpasha17/crashlab/blob/main/docs/integrations.md) |
+| LangChain / LangGraph adapter | [docs/langchain.md](https://github.com/Mpasha17/crashlab/blob/main/docs/langchain.md) |
 | Case studies | [docs/case-studies/](https://github.com/Mpasha17/crashlab/blob/main/docs/case-studies/README.md) |
 | Terminal demo | [docs/demo/](https://github.com/Mpasha17/crashlab/blob/main/docs/demo/README.md) |
 
