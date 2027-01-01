@@ -2156,6 +2156,13 @@ def diff_cmd(
         "--fail-on-regression",
         help="Exit 1 if Run B regressed versus Run A (CI).",
     ),
+    align: str = typer.Option(
+        "index",
+        "--align",
+        help="Step alignment: 'index' (default, pair steps by index) or 'lcs' "
+        "(align by longest common subsequence of step kind and name, so inserted or "
+        "removed steps do not shift everything after them).",
+    ),
 ) -> None:
     """Compare two runs: outcome and checks, usage side by side, step-by-step divergence.
 
@@ -2178,6 +2185,30 @@ def diff_cmd(
         a, b = _resolve(store, parent), a
     else:
         b = _resolve(store, run_b)
+    if align not in ("index", "lcs"):
+        console.print(f"[red]--align must be 'index' or 'lcs', not {_e(align)}[/]")
+        raise typer.Exit(code=2)
+    if align == "lcs":
+        from .cli_rundiff import print_aligned_diff
+        from .rundiff import diff_runs, render_aligned_html
+
+        ad = diff_runs(a, b)
+        if markdown is not None:
+            console.print("[yellow]--markdown is only written for --align index[/]")
+        if html is not None:
+            out = _write_text_path(html, render_aligned_html(ad))
+            if out is not None and not as_json:
+                console.print(f"wrote html {_e(out)}")
+        if as_json:
+            typer.echo(json.dumps(ad.to_dict(), indent=2, default=str))
+        else:
+            print_aligned_diff(console, ad, full=full)
+        if fail_on_regression:
+            from .diff_report import has_regression
+
+            if has_regression(diff(a, b)):
+                raise typer.Exit(code=1)
+        return
     rd = diff(a, b)
     _write_diff_reports(html=html, markdown=markdown, diff_result=rd, run_a=a, run_b=b,
                         console=None if as_json else console)  # fmt: skip

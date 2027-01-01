@@ -108,6 +108,7 @@ from .replay import (
     replay,
 )
 from .rubrics import Rubric, RubricCriterion, RubricScore, score_run, score_runs
+from .rundiff import AlignedRunDiff, diff_runs
 from .simulate import Scenario, ScenarioTurn, SimulationResult, simulate
 from .store import RunNotFoundError, Store, load
 from .store import redact as redaction
@@ -157,6 +158,7 @@ __all__ = [
     "Rubric",
     "RubricCriterion",
     "RubricScore",
+    "AlignedRunDiff",
     "RunDiff",
     "RunNotFoundError",
     "Scenario",
@@ -185,6 +187,7 @@ __all__ = [
     "clear_fakes",
     "copy_context_to_thread",
     "diff",
+    "diff_runs",
     "fake_tool",
     "export_otlp",
     "faults",

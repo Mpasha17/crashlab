@@ -13,6 +13,10 @@
 - Bound-method and classmethod `@crashlab.tool` steps now drop the receiver (`self`/`cls`, including non-standard receiver names and leading `*args`) from recorded arguments.
 - The `no_llm_calls` runtime-check hint now mentions `crashlab.instrument(httpx=True)`.
 
+### Run diff
+- `crashlab diff A B --align lcs` aligns the steps of two runs by longest common subsequence of step kind and name, so an inserted or removed step no longer makes every later step look different. It shows the first divergence, added and removed steps, changed tool arguments and results, changed model outputs as a compact truncated text diff, step error and run status / outcome / error changes, and summary counts. `--json` prints the result, and `--html PATH` writes a self-contained report. The default `--align index` keeps the existing behaviour.
+- New Python API `crashlab.diff_runs(a, b)`, returning an `AlignedRunDiff`. See [docs/diff.md](docs/diff.md).
+
 ### TypeScript SDK
 - Checked `wrap()` against the real `openai` (7.82.1) and `@anthropic-ai/sdk` (1.25.0) clients with a local fake server. Now also records the SDK helper streams `chat.completions.stream()`, `responses.stream()` and `messages.stream()` (including `finalChatCompletion()` / `finalResponse()` / `finalMessage()` / `finalText()`), and strict replay returns helper-like streams.
 - Errors from the `openai` client are recorded with their class name (for example `RateLimitError`) instead of `Error`, and replayed errors keep that class name in `constructor.name`.

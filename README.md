@@ -660,6 +660,7 @@ Samples are small and the intervals are wide; details, all CIs and caveats in
 | Cost and latency anomalies | [docs/anomalies.md](https://github.com/Mpasha17/crashlab/blob/main/docs/anomalies.md) |
 | SARIF and GitHub annotations | [docs/sarif.md](https://github.com/Mpasha17/crashlab/blob/main/docs/sarif.md) |
 | GitHub Action for PR replay | [docs/github-action.md](https://github.com/Mpasha17/crashlab/blob/main/docs/github-action.md) |
+| Comparing two runs (`crashlab diff`, LCS-aligned diff) | [docs/diff.md](https://github.com/Mpasha17/crashlab/blob/main/docs/diff.md) |
 | Time-travel debugging | [docs/time-travel.md](https://github.com/Mpasha17/crashlab/blob/main/docs/time-travel.md) |
 | Tool contracts and mocks | [docs/tool-contracts.md](https://github.com/Mpasha17/crashlab/blob/main/docs/tool-contracts.md) |
 | Cost optimizer | [docs/optimize.md](https://github.com/Mpasha17/crashlab/blob/main/docs/optimize.md) |
