@@ -2302,19 +2302,104 @@ def export_cmd(
         None,
         "--output",
         "-o",
-        help="File to write (default: <run_id>.jsonl or .otel.json / .trace.json).",
+        help="File to write (default: <run_id>.jsonl or .otel.json / .otlp.json / .trace.json).",
     ),
-    fmt: str = typer.Option(
-        "jsonl",
+    fmt: str | None = typer.Option(
+        None,
         "--format",
-        help="jsonl (portable cassette), otel (OTLP/JSON) or chrome-trace (Perfetto / chrome://tracing).",
+        help="jsonl (portable cassette, default), otlp-json or otel (OTLP/JSON), "
+        "or chrome-trace (Perfetto / chrome://tracing).",
+    ),
+    otlp: bool = typer.Option(
+        False, "--otlp", help="Send the run as an OpenTelemetry trace over OTLP/HTTP JSON."
+    ),
+    endpoint: str | None = typer.Option(
+        None,
+        "--endpoint",
+        help="With --otlp: collector URL (default: OTEL_EXPORTER_OTLP_* env or http://localhost:4318).",
+    ),
+    headers: list[str] | None = typer.Option(  # noqa: B008
+        None,
+        "--headers",
+        "--header",
+        help="With --otlp: HTTP header as key=value (repeatable).",
+        metavar="KEY=VALUE",
+    ),
+    otlp_content: str | None = typer.Option(
+        None,
+        "--content",
+        help="OTLP content: tools (default), all (also LLM messages and run input/output), "
+        "or none.",
+    ),
+    max_attr_length: int | None = typer.Option(
+        None,
+        "--max-attr-length",
+        min=1,
+        help="OTLP: truncate string attributes to this many characters (default 1024).",
+    ),
+    service_name: str | None = typer.Option(
+        None, "--service-name", help="OTLP: service.name (default: OTEL_SERVICE_NAME or crashlab)."
+    ),
+    otlp_timeout: float | None = typer.Option(
+        None, "--timeout", help="With --otlp: HTTP timeout in seconds (default 10)."
+    ),
+    otlp_encoding: str | None = typer.Option(
+        None,
+        "--otlp-encoding",
+        help="With --otlp: auto (default; JSON, then protobuf if the collector returns 415), "
+        "json or protobuf.",
+    ),
+    no_children: bool = typer.Option(
+        False, "--no-children", help="OTLP: export only this run, without linked child runs."
     ),
 ) -> None:
-    """Write one run as JSONL, OTLP/JSON or a Chrome trace.
+    """Write one run as JSONL, OTLP/JSON or a Chrome trace, or send it over OTLP/HTTP.
 
-    JSONL is the shareable cassette (redaction runs again on the way out). ``otel`` and
-    ``chrome-trace`` include linked child runs when they are in the store.
+    JSONL is the shareable cassette (redaction runs again on the way out). otel and
+    chrome-trace include linked child runs when they are in the store.
     """
+
+    def usage(message: str) -> None:
+        _console(stderr=True).print(f"[red]{message}[/]")
+        raise typer.Exit(code=2)
+
+    requested = (fmt or "jsonl").strip().lower().replace("_", "-")
+    if otlp:
+        if fmt is not None and requested not in ("otlp-json", "otlp", "otlp/json"):
+            usage("--otlp cannot be combined with this --format")
+        if output is not None:
+            usage("--otlp sends the trace; use --format otlp-json -o FILE to write a file")
+    elif endpoint is not None or headers or otlp_timeout is not None or otlp_encoding is not None:
+        usage("--endpoint, --headers, --timeout and --otlp-encoding require --otlp")
+    if otlp or requested == "otlp-json":
+        from .cli_otlp import handle
+
+        handle(
+            run_ref,
+            output,
+            send=otlp,
+            endpoint=endpoint,
+            headers=headers,
+            content=otlp_content,
+            max_attr_length=max_attr_length,
+            service_name=service_name,
+            timeout=otlp_timeout,
+            no_children=no_children,
+            encoding=otlp_encoding,
+        )
+        return
+    if (
+        otlp_content is not None
+        or max_attr_length is not None
+        or service_name is not None
+        or no_children
+    ):
+        usage(
+            "--content, --max-attr-length, --service-name and --no-children require "
+            "--otlp or --format otlp-json"
+        )
+    fmt = fmt or "jsonl"
+
     from .store import export_run
 
     kind = fmt.strip().lower().replace("_", "-")
@@ -2328,7 +2413,7 @@ def export_cmd(
         "perfetto": "chrome-trace",
     }
     if kind not in aliases:
-        _console().print("[red]--format must be jsonl, otel or chrome-trace[/]")
+        _console().print("[red]--format must be jsonl, otel, otlp-json or chrome-trace[/]")
         raise typer.Exit(code=2)
     kind = aliases[kind]
     store = Store()

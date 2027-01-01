@@ -84,6 +84,7 @@ from .models import (
     Verification,
 )
 from .optimize import Recommendation
+from .otlp_export import OTLPExportError, export_otlp
 from .patch import (
     InjectMessagePatch,
     MessagePatch,
@@ -185,7 +186,9 @@ __all__ = [
     "copy_context_to_thread",
     "diff",
     "fake_tool",
+    "export_otlp",
     "faults",
+    "OTLPExportError",
     "guard",
     "flakes",
     "fork",

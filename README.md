@@ -639,6 +639,7 @@ Samples are small and the intervals are wide; details, all CIs and caveats in
 | Compatibility | [docs/compatibility.md](https://github.com/Mpasha17/crashlab/blob/main/docs/compatibility.md) |
 | Local web viewer (`crashlab view`) | [docs/viewer.md](https://github.com/Mpasha17/crashlab/blob/main/docs/viewer.md) |
 | Observability, stats, UI, baselines | [docs/observability.md](https://github.com/Mpasha17/crashlab/blob/main/docs/observability.md) |
+| OpenTelemetry export (`crashlab export --otlp`) | [docs/opentelemetry.md](https://github.com/Mpasha17/crashlab/blob/main/docs/opentelemetry.md) |
 | Google GenAI | [docs/genai.md](https://github.com/Mpasha17/crashlab/blob/main/docs/genai.md) |
 | Declarative policy rules | [docs/rules.md](https://github.com/Mpasha17/crashlab/blob/main/docs/rules.md) |
 | Ops, init and profiling | [docs/ops-and-profiling.md](https://github.com/Mpasha17/crashlab/blob/main/docs/ops-and-profiling.md) |

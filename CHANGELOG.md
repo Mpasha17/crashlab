@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### OpenTelemetry export
+- Added `crashlab export RUN --otlp [--endpoint URL] [--headers key=value]` to send a recorded run to Langfuse, Arize Phoenix, Jaeger, Honeycomb or another OTLP/HTTP collector, and `crashlab export RUN --format otlp-json -o file.json` to write the same trace to a file. Also available as `crashlab.export_otlp()`. Uses the standard library and needs no extra dependencies. See `docs/opentelemetry.md`.
+
 ### TypeScript SDK
 - Checked `wrap()` against the real `openai` (7.82.1) and `@anthropic-ai/sdk` (1.25.0) clients with a local fake server. Now also records the SDK helper streams `chat.completions.stream()`, `responses.stream()` and `messages.stream()` (including `finalChatCompletion()` / `finalResponse()` / `finalMessage()` / `finalText()`), and strict replay returns helper-like streams.
 - Errors from the `openai` client are recorded with their class name (for example `RateLimitError`) instead of `Error`, and replayed errors keep that class name in `constructor.name`.
