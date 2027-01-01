@@ -107,6 +107,93 @@ _LITELLM_PREFIX = {"groq": "groq", "gemini": "gemini", "anthropic": "anthropic",
 _custom: dict[tuple[str | None, str], Price] = {}
 _lock = threading.Lock()
 
+# Prices from the JSON file named by $CRASHLAB_PRICES (see ``_env_prices``).
+_env_cache: tuple[str, float, dict[tuple[str | None, str], Price]] | None = None
+
+
+def _price_from_spec(spec: Any, source: str) -> Price | None:
+    """``{"input": 1, "output": 2, "cached_input": .., "cache_write": ..}`` or
+    ``[input, output]`` / ``[input, output, cached_input]`` (USD per 1M tokens)."""
+    try:
+        if isinstance(spec, (list, tuple)):
+            if len(spec) < 2:
+                return None
+            spec = dict(zip(("input", "output", "cached_input"), spec, strict=False))
+        if not isinstance(spec, dict) or "input" not in spec or "output" not in spec:
+            return None
+
+        def opt(v: Any) -> float | None:
+            return None if v is None else float(v)
+
+        return Price(
+            float(spec["input"]),
+            float(spec["output"]),
+            opt(spec.get("cached_input", spec.get("cached"))),
+            opt(spec.get("cache_write")),
+            source=source,
+        )
+    except (TypeError, ValueError):
+        return None
+
+
+def _parse_prices(data: Any, source: str) -> dict[tuple[str | None, str], Price]:
+    out: dict[tuple[str | None, str], Price] = {}
+    if not isinstance(data, dict):
+        return out
+    for model, spec in data.items():
+        provider = None
+        if isinstance(spec, dict) and isinstance(spec.get("provider"), str):
+            provider = spec["provider"]
+        price = _price_from_spec(spec, source)
+        if price is not None:
+            out[(provider, str(model))] = price
+    return out
+
+
+def set_prices(prices: dict[str, Any]) -> None:
+    """Set (or override) prices for several models at once, USD per 1M tokens::
+
+        crashlab.set_prices({
+            "gpt-4o-mini": {"input": 0.15, "output": 0.60, "cached_input": 0.075},
+            "my-model": [1.0, 3.0],
+        })
+
+    A value may also carry `"provider"` to apply only when that provider served the
+    call. These prices win over ``$CRASHLAB_PRICES``, ``pyproject.toml`` and the built-in
+    table."""
+    parsed = _parse_prices(prices, "custom")
+    with _lock:
+        _custom.update(parsed)
+
+
+def _env_prices() -> dict[tuple[str | None, str], Price]:
+    """Prices from the JSON file named by ``$CRASHLAB_PRICES`` (re-read when it changes)."""
+    global _env_cache
+    path = os.environ.get("CRASHLAB_PRICES")
+    if not path:
+        return {}
+    try:
+        mtime = os.path.getmtime(path)
+    except OSError:
+        mtime = -1.0
+    if _env_cache is not None and _env_cache[0] == path and _env_cache[1] == mtime:
+        return _env_cache[2]
+    import json
+    import warnings
+
+    prices: dict[tuple[str | None, str], Price] = {}
+    try:
+        with open(path, encoding="utf-8") as fh:
+            prices = _parse_prices(json.load(fh), "env")
+    except (OSError, ValueError) as err:
+        warnings.warn(
+            f"crashlab: cannot read CRASHLAB_PRICES={path!r}: {type(err).__name__}: {err}",
+            RuntimeWarning,
+            stacklevel=3,
+        )
+    _env_cache = (path, mtime, prices)
+    return prices
+
 
 def set_price(
     model: str,
@@ -250,6 +337,9 @@ def price_for(
     with _lock:
         custom = _custom.get((provider, model)) or _custom.get((None, model))
     if custom is None:
+        env = _env_prices()
+        custom = env.get((provider, model)) or env.get((None, model))
+    if custom is None:
         custom = _pyproject_prices().get((provider, model)) or _pyproject_prices().get(
             (None, model)
         )
@@ -329,6 +419,7 @@ __all__ = [
     "run_cost",
     "provider_of",
     "set_price",
+    "set_prices",
     "step_cost",
 ]
 

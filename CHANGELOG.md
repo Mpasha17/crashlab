@@ -17,6 +17,11 @@
 - `crashlab diff A B --align lcs` aligns the steps of two runs by longest common subsequence of step kind and name, so an inserted or removed step no longer makes every later step look different. It shows the first divergence, added and removed steps, changed tool arguments and results, changed model outputs as a compact truncated text diff, step error and run status / outcome / error changes, and summary counts. `--json` prints the result, and `--html PATH` writes a self-contained report. The default `--align index` keeps the existing behaviour.
 - New Python API `crashlab.diff_runs(a, b)`, returning an `AlignedRunDiff`. See [docs/diff.md](docs/diff.md).
 
+### Token and cost tracking
+- `crashlab.set_prices({"model": {"input": ..., "output": ..., "cached_input": ...}})` sets prices for several models at once (USD per 1M tokens; `[input, output]` also works), and `$CRASHLAB_PRICES` points to a JSON file with the same format. Both override `[tool.crashlab.prices]` and the built-in table.
+- Optional budget guard: `crashlab.record(..., max_cost_usd=1.0)` or `$CRASHLAB_MAX_COST_USD` stops a recorded run once its known LLM cost goes over the budget. It records a critical `budget` finding, raises `crashlab.CircuitBreakerError`, and stores the run as failed.
+- New guide: docs/costs.md (linked from the README). Token usage, per-step and per-run cost, and the views in `show`, `ls`, `stats` and `view` were already there.
+
 ### TypeScript SDK
 - Checked `wrap()` against the real `openai` (7.82.1) and `@anthropic-ai/sdk` (1.25.0) clients with a local fake server. Now also records the SDK helper streams `chat.completions.stream()`, `responses.stream()` and `messages.stream()` (including `finalChatCompletion()` / `finalResponse()` / `finalMessage()` / `finalText()`), and strict replay returns helper-like streams.
 - Errors from the `openai` client are recorded with their class name (for example `RateLimitError`) instead of `Error`, and replayed errors keep that class name in `constructor.name`.

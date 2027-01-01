@@ -449,7 +449,8 @@ def show(
             meta.add_row("", Text(
                 f"no price for {', '.join(unpriced[:3])}: add "
                 f'"{unpriced[0]}" = {{input = ..., output = ...}} (USD per 1M tokens) '
-                "under [tool.crashlab.prices] in pyproject.toml", style="dim",
+                "under [tool.crashlab.prices] in pyproject.toml, with crashlab.set_prices(), "
+                "or in the $CRASHLAB_PRICES JSON file", style="dim",
             ))  # fmt: skip
     meta.add_row("code", run.code_version or "-")
     console.print(Panel(meta, title="crashlab run", title_align="left"))

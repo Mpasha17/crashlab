@@ -193,8 +193,11 @@ Evidence: [live scoreboard](https://github.com/Mpasha17/crashlab/blob/main/docs/
 - **Cost estimates** per step and per run in USD, from a small built-in price table
   (OpenAI, Anthropic, Groq, Gemini; dated prices) plus LiteLLM's cost map when LiteLLM is
   installed. Local servers (Ollama, localhost) cost $0. Unknown models show no cost; prices
-  are never guessed. Your own prices: `crashlab.pricing.set_price(...)` or
-  `[tool.crashlab.prices]`.
+  are never guessed. Your own prices: `crashlab.set_prices({...})`,
+  `$CRASHLAB_PRICES` (a JSON file), `crashlab.pricing.set_price(...)` or
+  `[tool.crashlab.prices]`. An optional budget stops a run that goes over it:
+  `crashlab.record(..., max_cost_usd=1.0)` or `$CRASHLAB_MAX_COST_USD`. See
+  [docs/costs.md](https://github.com/Mpasha17/crashlab/blob/main/docs/costs.md).
 - **Diagnose:** `crashlab diagnose RUN` / `crashlab.diagnose(run, model=...)` names the
   failing step, a failure label (`TOOL_ERROR_MISHANDLED`, `BAD_TOOL_ARGUMENTS`,
   `WRONG_TOOL_SELECTION`, `STEP_REPETITION`, `TASK_SPEC_VIOLATION`, `EXTERNAL_FAILURE`, or
@@ -632,6 +635,7 @@ Samples are small and the intervals are wide; details, all CIs and caveats in
 |---|---|
 | Debugging many runs | [docs/debugging.md](https://github.com/Mpasha17/crashlab/blob/main/docs/debugging.md) |
 | Budgets and flakes | [docs/budgets-and-flakes.md](https://github.com/Mpasha17/crashlab/blob/main/docs/budgets-and-flakes.md) |
+| Token and cost tracking | [docs/costs.md](https://github.com/Mpasha17/crashlab/blob/main/docs/costs.md) |
 | RAG testing | [docs/rag-testing.md](https://github.com/Mpasha17/crashlab/blob/main/docs/rag-testing.md) |
 | Multi-agent runs | [docs/multi-agent.md](https://github.com/Mpasha17/crashlab/blob/main/docs/multi-agent.md) |
 | Fault injection | [docs/fault-injection.md](https://github.com/Mpasha17/crashlab/blob/main/docs/fault-injection.md) |

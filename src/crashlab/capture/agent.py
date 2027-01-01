@@ -183,6 +183,26 @@ def _env() -> dict[str, Any]:
     return env
 
 
+def _max_cost(value: float | None) -> float | None:
+    """``record(max_cost_usd=...)``, else ``$CRASHLAB_MAX_COST_USD``; None = no budget."""
+    if value is None:
+        raw = os.environ.get("CRASHLAB_MAX_COST_USD", "").strip()
+        if not raw:
+            return None
+        try:
+            value = float(raw)
+        except ValueError:
+            warnings.warn(
+                f"crashlab: ignoring CRASHLAB_MAX_COST_USD={raw!r}: not a number",
+                RuntimeWarning,
+                stacklevel=3,
+            )
+            return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+        raise ValueError("record(): max_cost_usd must be a number >= 0")
+    return float(value)
+
+
 class record:
     """Record everything inside the block as one run.
 
@@ -206,6 +226,10 @@ class record:
     ``prompt_version`` names the prompt version this run uses (``"support-v3"``); chat steps
     carry it next to their prompt id, see :mod:`crashlab.prompts`.
 
+    ``max_cost_usd`` is a budget for this run (default: ``$CRASHLAB_MAX_COST_USD``): once the
+    recorded LLM cost goes over it, the run is stopped with a ``budget`` finding and a
+    :class:`~crashlab.checks.CircuitBreakerError`, and stored as failed. See docs/costs.md.
+
     The yielded :class:`~crashlab.models.Run` can be mutated, e.g. ``run.output = answer``
     or ``run.outcome = "pass"``; it is persisted when the block exits. An exception marks
     the run ``status="error"`` and ``outcome="fail"`` and is re-raised.
@@ -225,7 +249,9 @@ class record:
         parent: Run | str | None = None,
         trace: str | None = None,
         prompt_version: str | None = None,
+        max_cost_usd: float | None = None,
     ) -> None:
+        self.max_cost_usd = _max_cost(max_cost_usd)
         if prompt_version is not None and (
             not isinstance(prompt_version, str) or not prompt_version.strip()
         ):
@@ -321,6 +347,8 @@ class record:
             replayer=replayer,
         )
         self._setup_checks(run, store, replayer)
+        if replayer is None and self.mode == "record":
+            self.ctx.max_cost_usd = self.max_cost_usd
         self._token = set_current(self.ctx)
         register_live(self.ctx)
         self._t0 = time.perf_counter()

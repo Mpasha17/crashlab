@@ -96,6 +96,7 @@ from .patch import (
     ToolResultPatch,
     ToolSchemaPatch,
 )
+from .pricing import set_prices
 from .prompts import prompt_id, prompt_version
 from .repair import RepairError, RepairResult, repair
 from .replay import (
@@ -211,6 +212,7 @@ __all__ = [
     "multiagent",
     "patch",
     "pricing",
+    "set_prices",
     "prompts",
     "rag",
     "prompt_id",

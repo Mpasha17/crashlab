@@ -64,6 +64,10 @@ class RunContext:
     breaker_replay: tuple[int, Finding] | None = None
     tripped: Finding | None = None
     _cost_unknown: bool = False
+    # record(max_cost_usd=...) / $CRASHLAB_MAX_COST_USD: stop the run once its known cost
+    # goes over this (USD); None = no budget
+    max_cost_usd: float | None = None
+    _known_cost: float = 0.0
     store_failed: bool = False  # a write failed: the rest of the run is not stored
     # weakrefs to LLM streams opened in this run; any still unfinished at run end (the
     # consumer raised mid-stream and its traceback keeps the stream alive) are recorded
@@ -147,6 +151,8 @@ class RunContext:
                     u.cost_usd = round((u.cost_usd or 0.0) + cost, 8)
                 if self._cost_unknown:
                     u.cost_usd = None
+                if isinstance(cost, (int, float)):
+                    self._known_cost += cost
                 inp = int(step.attributes.get("gen_ai.usage.input_tokens") or 0)
                 out = int(step.attributes.get("gen_ai.usage.output_tokens") or 0)
                 total = step.attributes.get("crashlab.usage.total_tokens")
@@ -183,8 +189,33 @@ class RunContext:
         self.write(self.store.add_step, step)
         if self.checks is not None:
             self.add_findings(self.checks.on_step(step))
+        if (
+            step.operation == "chat"
+            and self.max_cost_usd is not None
+            and self.mode == "record"
+            and self.tripped is None
+            and self._known_cost > self.max_cost_usd
+        ):
+            self._trip_budget(step)
         if self.breaker_replay is not None and step.idx == self.breaker_replay[0]:
             self._replay_trip(self.breaker_replay[1])
+
+    def _trip_budget(self, step: Step) -> None:
+        finding = Finding(
+            kind="budget",
+            severity="critical",
+            step=step.idx,
+            steps=[step.idx],
+            message=(
+                f"cost budget exceeded: this run has spent about "
+                f"${self._known_cost:.6f}, over max_cost_usd=${self.max_cost_usd:.6f}"
+            ),
+            key="budget:max_cost_usd",
+            stopped_run=True,
+        )
+        self.run.findings.append(finding)
+        self.write(self.store.add_flag, self.run.run_id, finding)
+        self._trip(finding)
 
     def _replay_trip(self, recorded: Finding) -> None:
         """A strict replay stops where the recording's circuit breaker stopped it."""
